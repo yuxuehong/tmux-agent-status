@@ -6,7 +6,7 @@ CURRENT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 default_switcher_key="S"
 default_next_done_key="N"
 default_wait_key="W"
-default_park_key="p"
+default_park_key=""
 
 # Get user configuration or use defaults.
 switcher_key=$(tmux show-option -gqv "@agent-status-key")
@@ -21,7 +21,7 @@ park_key=$(tmux show-option -gqv "@agent-park-key")
 
 # Switcher style: "popup" (fzf only), "sidebar" (sidebar only), or "both" (default)
 switcher_style=$(tmux show-option -gqv "@agent-switcher-style")
-[ -z "$switcher_style" ] && switcher_style="both"
+[ -z "$switcher_style" ] && switcher_style="popup"
 
 # Display method: "popup" (default, requires tmux 3.2+) or "window" (fallback)
 display_method=$(tmux show-option -gqv "@agent-status-display-method")
@@ -29,7 +29,37 @@ display_method=$(tmux show-option -gqv "@agent-status-display-method")
 
 # Sidebar key (used in "both" mode; in "sidebar" mode the main switcher key is used)
 sidebar_key=$(tmux show-option -gqv "@agent-sidebar-key")
-[ -z "$sidebar_key" ] && sidebar_key="o"
+[ -z "$sidebar_key" ] && sidebar_key=""
+
+auto_sidebar=$(tmux show-option -gqv "@agent-auto-sidebar")
+[ -z "$auto_sidebar" ] && auto_sidebar="off"
+
+status_line_enabled=$(tmux show-option -gqv "@agent-status-line-enabled")
+[ -z "$status_line_enabled" ] && status_line_enabled="on"
+
+status_line_detail=$(tmux show-option -gqv "@agent-status-line-detail")
+[ -z "$status_line_detail" ] && status_line_detail=$(tmux show-option -gqv "@agent-status-line-details")
+[ -z "$status_line_detail" ] && status_line_detail="off"
+
+status_line_detail_limit=$(tmux show-option -gqv "@agent-status-line-detail-limit")
+[ -z "$status_line_detail_limit" ] && status_line_detail_limit="3"
+
+status_cache_dir="$HOME/.cache/tmux-agent-status"
+mkdir -p "$status_cache_dir"
+printf '%s\n' "$status_line_detail" > "$status_cache_dir/.status-line-detail-enabled"
+printf '%s\n' "$status_line_detail_limit" > "$status_cache_dir/.status-line-detail-limit"
+
+poll_interval=$(tmux show-option -gqv "@agent-status-poll-interval")
+
+daemon_enabled=$(tmux show-option -gqv "@agent-daemon-enabled")
+[ -z "$daemon_enabled" ] && daemon_enabled="on"
+
+hook_index=$(tmux show-option -gqv "@agent-hook-index")
+[ -z "$hook_index" ] && hook_index="90"
+
+key_enabled() {
+    [ -n "$1" ] && [ "$1" != "off" ] && [ "$1" != "none" ] && [ "$1" != "disabled" ]
+}
 
 # Helper to bind the fzf switcher using the configured display method
 bind_fzf_switcher() {
@@ -46,25 +76,25 @@ bind_fzf_switcher() {
 
 case "$switcher_style" in
     popup)
-        bind_fzf_switcher "$switcher_key"
+        key_enabled "$switcher_key" && bind_fzf_switcher "$switcher_key"
         ;;
     sidebar)
-        tmux bind-key "$switcher_key" run-shell "$CURRENT_DIR/scripts/sidebar-toggle.sh"
+        key_enabled "$switcher_key" && tmux bind-key "$switcher_key" run-shell "$CURRENT_DIR/scripts/sidebar-toggle.sh"
         ;;
     both|*)
-        bind_fzf_switcher "$switcher_key"
-        tmux bind-key "$sidebar_key" run-shell "$CURRENT_DIR/scripts/sidebar-toggle.sh"
+        key_enabled "$switcher_key" && bind_fzf_switcher "$switcher_key"
+        key_enabled "$sidebar_key" && tmux bind-key "$sidebar_key" run-shell "$CURRENT_DIR/scripts/sidebar-toggle.sh"
         ;;
 esac
 
 # Set up keybinding to switch to next done project
-tmux bind-key "$next_done_key" run-shell "$CURRENT_DIR/scripts/next-done-project.sh"
+key_enabled "$next_done_key" && tmux bind-key "$next_done_key" run-shell "$CURRENT_DIR/scripts/next-done-project.sh"
 
 # Set up keybinding to put session in wait mode
-tmux bind-key "$wait_key" run-shell "$CURRENT_DIR/scripts/wait-session.sh"
+key_enabled "$wait_key" && tmux bind-key "$wait_key" run-shell "$CURRENT_DIR/scripts/wait-session.sh"
 
 # Set up keybinding to park a session for later
-tmux bind-key "$park_key" run-shell "$CURRENT_DIR/scripts/park-session.sh"
+key_enabled "$park_key" && tmux bind-key "$park_key" run-shell "$CURRENT_DIR/scripts/park-session.sh"
 
 # Detect iTerm2 Control Mode (tmux -CC) and skip status polling / daemons
 # to avoid interfering with the control protocol. Keybindings above are fine.
@@ -74,52 +104,75 @@ if [ "$control_mode" = "1" ]; then
 fi
 
 # Set up tmux status line integration
-tmux set-option -g status-interval 1
+if [ -n "$poll_interval" ]; then
+    tmux set-option -g status-interval "$poll_interval"
+fi
 
 # Check if our status is already in the status-right
-current_status_right=$(tmux show-option -gqv status-right)
-if ! echo "$current_status_right" | grep -q "status-line.sh"; then
-    tmux set-option -ag status-right " #($CURRENT_DIR/scripts/status-line.sh)"
+if [ "$status_line_enabled" != "off" ] && [ "$status_line_enabled" != "false" ]; then
+    current_status_right=$(tmux show-option -gqv status-right)
+    if ! echo "$current_status_right" | grep -q "status-line.sh"; then
+        tmux set-option -ag status-right " #($CURRENT_DIR/scripts/status-line.sh)"
+    fi
+fi
+
+if [ "${TMUX_AGENT_STATUS_TEST_STARTUP:-0}" = "1" ]; then
+    exit 0
 fi
 
 # Set up daemon monitor to ensure smart-monitor is always running
 # Start daemon monitor on session created
-tmux set-hook -ga session-created "run-shell '$CURRENT_DIR/scripts/daemon-monitor.sh'"
+if [ "$daemon_enabled" != "off" ] && [ "$daemon_enabled" != "false" ]; then
+    tmux set-hook -g "session-created[$hook_index]" "run-shell '$CURRENT_DIR/scripts/daemon-monitor.sh'"
+fi
 
 # Sidebars are event-driven: wake them when tmux client focus changes so they
 # can refresh ACTIVE markers without polling in the pane process.
-tmux set-hook -ga client-attached "run-shell -b '$CURRENT_DIR/scripts/sidebar-signal.sh refresh'"
-tmux set-hook -ga client-session-changed "run-shell -b '$CURRENT_DIR/scripts/sidebar-signal.sh refresh'"
-tmux set-hook -ga after-select-pane "run-shell -b '$CURRENT_DIR/scripts/sidebar-signal.sh refresh'"
-tmux set-hook -ga after-select-window "run-shell -b '$CURRENT_DIR/scripts/sidebar-signal.sh refresh'"
-tmux set-hook -ga after-switch-client "run-shell -b '$CURRENT_DIR/scripts/sidebar-signal.sh refresh'"
-tmux set-hook -ga session-window-changed "run-shell -b '$CURRENT_DIR/scripts/sidebar-signal.sh refresh'"
-tmux set-hook -ga window-pane-changed "run-shell -b '$CURRENT_DIR/scripts/sidebar-signal.sh refresh'"
+tmux set-hook -g "client-attached[$hook_index]" "run-shell -b '$CURRENT_DIR/scripts/sidebar-signal.sh refresh'"
+tmux set-hook -g "client-session-changed[$hook_index]" "run-shell -b '$CURRENT_DIR/scripts/sidebar-signal.sh refresh'"
+tmux set-hook -g "after-select-pane[$hook_index]" "run-shell -b '$CURRENT_DIR/scripts/sidebar-signal.sh refresh'"
+tmux set-hook -g "after-select-window[$hook_index]" "run-shell -b '$CURRENT_DIR/scripts/sidebar-signal.sh refresh'"
+tmux set-hook -g "session-window-changed[$hook_index]" "run-shell -b '$CURRENT_DIR/scripts/sidebar-signal.sh refresh'"
+tmux set-hook -g "window-pane-changed[$hook_index]" "run-shell -b '$CURRENT_DIR/scripts/sidebar-signal.sh refresh'"
 
 # Nudge the collector when tmux structure or names change so cache rebuilds stay
 # event-driven instead of waiting for a fallback poll.
-tmux set-hook -ga session-created "run-shell -b '$CURRENT_DIR/scripts/sidebar-signal.sh collect'"
-tmux set-hook -ga pane-exited "run-shell -b '$CURRENT_DIR/scripts/sidebar-signal.sh collect'"
-tmux set-hook -ga window-layout-changed "run-shell -b '$CURRENT_DIR/scripts/sidebar-signal.sh collect'"
-tmux set-hook -ga after-new-window "run-shell -b '$CURRENT_DIR/scripts/sidebar-signal.sh collect'"
-tmux set-hook -ga after-kill-window "run-shell -b '$CURRENT_DIR/scripts/sidebar-signal.sh collect'"
-tmux set-hook -ga after-rename-window "run-shell -b '$CURRENT_DIR/scripts/sidebar-signal.sh collect'"
+collect_hook_index=$((hook_index + 1))
+tmux set-hook -g "session-created[$collect_hook_index]" "run-shell -b '$CURRENT_DIR/scripts/sidebar-signal.sh collect'"
+tmux set-hook -g "after-kill-pane[$hook_index]" "run-shell -b '$CURRENT_DIR/scripts/sidebar-signal.sh collect'"
+tmux set-hook -g "after-resize-pane[$hook_index]" "run-shell -b '$CURRENT_DIR/scripts/sidebar-signal.sh collect'"
+tmux set-hook -g "after-select-layout[$hook_index]" "run-shell -b '$CURRENT_DIR/scripts/sidebar-signal.sh collect'"
+tmux set-hook -g "after-split-window[$hook_index]" "run-shell -b '$CURRENT_DIR/scripts/sidebar-signal.sh collect'"
+tmux set-hook -g "after-new-window[$hook_index]" "run-shell -b '$CURRENT_DIR/scripts/sidebar-signal.sh collect'"
+tmux set-hook -g "after-rename-window[$hook_index]" "run-shell -b '$CURRENT_DIR/scripts/sidebar-signal.sh collect'"
+tmux set-hook -g "window-linked[$hook_index]" "run-shell -b '$CURRENT_DIR/scripts/sidebar-signal.sh collect'"
+tmux set-hook -g "window-unlinked[$hook_index]" "run-shell -b '$CURRENT_DIR/scripts/sidebar-signal.sh collect'"
 
-# Auto-create sidebar in new sessions (small delay so the session is ready)
-tmux set-hook -ga session-created "run-shell -b 'sleep 0.5 && $CURRENT_DIR/scripts/sidebar-toggle.sh'"
+# Auto-create sidebar in new sessions when explicitly enabled.
+if [ "$auto_sidebar" = "on" ] || [ "$auto_sidebar" = "true" ]; then
+    sidebar_hook_index=$((hook_index + 2))
+    tmux set-hook -g "session-created[$sidebar_hook_index]" "run-shell -b 'sleep 0.5 && $CURRENT_DIR/scripts/sidebar-toggle.sh'"
+fi
 
 # Start sidebar data collector daemon (one per tmux server)
-"$CURRENT_DIR/scripts/sidebar-collector.sh" &
+if [ "$daemon_enabled" != "off" ] && [ "$daemon_enabled" != "false" ]; then
+    "$CURRENT_DIR/scripts/sidebar-collector.sh" </dev/null >/dev/null 2>&1 &
+    disown 2>/dev/null || true
+fi
 
 # Also start it now if tmux is already running
 if tmux list-sessions >/dev/null 2>&1; then
-    "$CURRENT_DIR/scripts/daemon-monitor.sh" >/dev/null 2>&1
+    if [ "$daemon_enabled" != "off" ] && [ "$daemon_enabled" != "false" ]; then
+        "$CURRENT_DIR/scripts/daemon-monitor.sh" >/dev/null 2>&1
+    fi
 
     # Create sidebar in all existing sessions that don't have one
-    for sess in $(tmux list-sessions -F '#{session_name}' 2>/dev/null); do
-        has_sidebar=$(tmux list-panes -t "$sess" -F '#{pane_title}' 2>/dev/null | grep -c "agent-sidebar")
-        if [ "$has_sidebar" -eq 0 ]; then
-            tmux run-shell -t "$sess" -b "$CURRENT_DIR/scripts/sidebar-toggle.sh" 2>/dev/null
-        fi
-    done
+    if [ "$auto_sidebar" = "on" ] || [ "$auto_sidebar" = "true" ]; then
+        for sess in $(tmux list-sessions -F '#{session_name}' 2>/dev/null); do
+            has_sidebar=$(tmux list-panes -t "$sess" -F '#{pane_title}' 2>/dev/null | grep -c "agent-sidebar")
+            if [ "$has_sidebar" -eq 0 ]; then
+                tmux run-shell -t "$sess" -b "$CURRENT_DIR/scripts/sidebar-toggle.sh" 2>/dev/null
+            fi
+        done
+    fi
 fi

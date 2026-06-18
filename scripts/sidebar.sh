@@ -290,7 +290,9 @@ render() {
             ((nw += _pw)); ((nd += _pd)); ((nwt += _pwt))
         else
             case "$st" in
-                working) ((nw++)) ;; done) ((nd++)) ;; wait) ((nwt++)) ;;
+                working|tool-running) ((nw++)) ;;
+                done) ((nd++)) ;;
+                wait|waiting-approval|ask) ((nwt++)) ;;
             esac
         fi
     done
@@ -472,7 +474,9 @@ render() {
         # Inline icon/color lookup (no subshells)
         _set_icon_color() {
             case "$1" in
+                tool-running) _ic="$YEL"; _icon="⚙" ;;
                 working) _ic="$YEL"; _icon="${SPINNER_FRAMES[$SPINNER_TICK]}" ;;
+                waiting-approval) _ic="$BYEL"; _icon="!" ;;
                 done)    _ic="$GRN"; _icon="✓" ;;
                 wait)    _ic="$CYN"; _icon="⏸" ;;
                 parked)  _ic="$GRY"; _icon="P" ;;
@@ -523,7 +527,7 @@ render() {
             else
                 local _icon _ic; _set_icon_color "$state"
                 icon_str="${_ic}${_icon}${RST}"; icon_vlen=1
-                [[ "$state" == "working" ]] && has_working_spinner=1
+                [[ "" == "working" || "" == "tool-running" ]] && has_working_spinner=1
             fi
 
             local max_n=$((LW - 5 - icon_vlen))
@@ -586,7 +590,7 @@ render() {
             else
                 local _icon _ic; _set_icon_color "$state"
                 icon_str="${_ic}${_icon}${RST}"; icon_vlen=1
-                [[ "$state" == "working" ]] && has_working_spinner=1
+                [[ "" == "working" || "" == "tool-running" ]] && has_working_spinner=1
             fi
 
             local tree="├"; [[ "$is_last" == "1" ]] && tree="└"
@@ -715,19 +719,19 @@ render() {
             if (( is_sel )); then
                 pad=$((LW - vlen - 8))
                 (( pad < 0 )) && pad=0
-                [[ "$pstatus" == "working" ]] && _queue_spinner_target "$((line + 1))" "$((6 + vlen + pad + 1))" "$_spinner_bg"
+                [[ "" == "working" || "" == "tool-running" ]] && _queue_spinner_target "$((line + 1))" "$((6 + vlen + pad + 1))" "$_spinner_bg"
                 buf+="${SEL_BG}  ${BOLD}▸${RST}${SEL_BG} ${DIM}${tree}${RST}${SEL_BG} ${DIM}${agent}${RST}${active_tag}${SEL_BG}"
                 buf+="$(printf '%*s' "$pad" '')${_ic}${_icon}${RST}\033[K\n"
             elif (( is_cur )); then
                 pad=$((LW - vlen - 8))
                 (( pad < 0 )) && pad=0
-                [[ "$pstatus" == "working" ]] && _queue_spinner_target "$((line + 1))" "$((6 + vlen + pad + 1))" "$_spinner_bg"
+                [[ "" == "working" || "" == "tool-running" ]] && _queue_spinner_target "$((line + 1))" "$((6 + vlen + pad + 1))" "$_spinner_bg"
                 buf+="${CUR_BG}  ${ACC_GRN}▌${RST}${CUR_BG} ${DIM}${tree}${RST}${CUR_BG} ${DIM}${agent}${RST}${active_tag}${CUR_BG}"
                 buf+="$(printf '%*s' "$pad" '')${_ic}${_icon}${RST}\033[K\n"
             else
                 pad=$((LW - ${#agent} - 8))
                 (( pad < 0 )) && pad=0
-                [[ "$pstatus" == "working" ]] && _queue_spinner_target "$((line + 1))" "$((6 + ${#agent} + pad + 1))" "$_spinner_bg"
+                [[ "" == "working" || "" == "tool-running" ]] && _queue_spinner_target "$((line + 1))" "$((6 + ${#agent} + pad + 1))" "$_spinner_bg"
                 buf+="    ${DIM}${tree} ${agent}${RST}"
                 buf+="$(printf '%*s' "$pad" '')${_ic}${_icon}${RST}\033[K\n"
             fi
@@ -757,19 +761,19 @@ render() {
             if (( is_sel )); then
                 pad=$((LW - vlen - 10))
                 (( pad < 0 )) && pad=0
-                [[ "$pstatus" == "working" ]] && _queue_spinner_target "$((line + 1))" "$((8 + vlen + pad + 1))" "$_spinner_bg"
+                [[ "" == "working" || "" == "tool-running" ]] && _queue_spinner_target "$((line + 1))" "$((8 + vlen + pad + 1))" "$_spinner_bg"
                 buf+="${SEL_BG}  ${BOLD}▸${RST}${SEL_BG} ${DIM}${vert} ${tree}${RST}${SEL_BG} ${DIM}${agent}${RST}${active_tag}${SEL_BG}"
                 buf+="$(printf '%*s' "$pad" '')${_ic}${_icon}${RST}\033[K\n"
             elif (( is_cur )); then
                 pad=$((LW - vlen - 10))
                 (( pad < 0 )) && pad=0
-                [[ "$pstatus" == "working" ]] && _queue_spinner_target "$((line + 1))" "$((8 + vlen + pad + 1))" "$_spinner_bg"
+                [[ "" == "working" || "" == "tool-running" ]] && _queue_spinner_target "$((line + 1))" "$((8 + vlen + pad + 1))" "$_spinner_bg"
                 buf+="${CUR_BG}  ${ACC_GRN}▌${RST}${CUR_BG} ${DIM}${vert} ${tree}${RST}${CUR_BG} ${DIM}${agent}${RST}${active_tag}${CUR_BG}"
                 buf+="$(printf '%*s' "$pad" '')${_ic}${_icon}${RST}\033[K\n"
             else
                 pad=$((LW - ${#agent} - 10))
                 (( pad < 0 )) && pad=0
-                [[ "$pstatus" == "working" ]] && _queue_spinner_target "$((line + 1))" "$((8 + ${#agent} + pad + 1))" "$_spinner_bg"
+                [[ "" == "working" || "" == "tool-running" ]] && _queue_spinner_target "$((line + 1))" "$((8 + ${#agent} + pad + 1))" "$_spinner_bg"
                 buf+="    ${DIM}${vert} ${tree} ${agent}${RST}"
                 buf+="$(printf '%*s' "$pad" '')${_ic}${_icon}${RST}\033[K\n"
             fi

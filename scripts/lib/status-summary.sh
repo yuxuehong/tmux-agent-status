@@ -21,11 +21,6 @@ format_waiting_segment() {
     fi
 }
 
-format_done_segment() {
-    local count="$1"
-    echo "#[fg=green]✓ $count done#[default]"
-}
-
 render_status_summary() {
     local working="$1"
     local waiting="$2"
@@ -40,7 +35,6 @@ render_status_summary() {
     else
         [ "$working" -gt 0 ] && segments+=("$(format_working_segment "$working")")
         [ "$waiting" -gt 0 ] && segments+=("$(format_waiting_segment "$waiting")")
-        [ "$done" -gt 0 ] && segments+=("$(format_done_segment "$done")")
         printf '%s\n' "${segments[*]}"
     fi
 }

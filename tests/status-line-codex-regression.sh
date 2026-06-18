@@ -22,7 +22,11 @@ case "${1:-}" in
         echo "codex-test"
         ;;
     list-panes)
-        echo "4242"
+        if [ "${5:-}" = "#{pane_title}" ]; then
+            echo "${PANE_TITLE:-codex-test}"
+        else
+            echo "4242"
+        fi
         ;;
     show-option)
         if [ "${3:-}" = "@agent-notification-sound" ]; then
@@ -133,5 +137,11 @@ first_seen_output="$(run_status_line 0)"
 first_seen_status="$(cat "$STATUS_DIR/codex-test.status")"
 assert_eq "working" "$first_seen_status" "first seen Codex session should default to working"
 assert_eq "#[fg=yellow,bold]⚡ agent working#[default]" "$first_seen_output" "first seen Codex session should render as working"
+
+echo "done" > "$STATUS_DIR/codex-test.status"
+ready_title_output="$(PATH="$FAKE_BIN:$PATH" HOME="$TEST_HOME" PGREP_ACTIVE_WORK=1 PANE_TITLE="digital-puppy | Ready | gpt-5.5" "$REPO_DIR/scripts/status-line.sh")"
+ready_title_status="$(cat "$STATUS_DIR/codex-test.status")"
+assert_eq "done" "$ready_title_status" "ready Codex title should not be reactivated by persistent MCP child processes"
+assert_eq "#[fg=green,bold]✓ All agents ready#[default]" "$ready_title_output" "ready Codex title should render as done"
 
 echo "status-line Codex regression checks passed"

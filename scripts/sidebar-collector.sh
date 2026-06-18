@@ -9,6 +9,7 @@ source "$SCRIPT_DIR/lib/session-status.sh"
 source "$SCRIPT_DIR/lib/collect.sh"
 source "$SCRIPT_DIR/lib/status-summary.sh"
 source "$SCRIPT_DIR/lib/sidebar-clients.sh"
+source "$SCRIPT_DIR/lib/done-inbox.sh"
 
 CACHE_FILE="$STATUS_DIR/.sidebar-cache"
 PID_FILE="$STATUS_DIR/.sidebar-collector.pid"
@@ -82,8 +83,9 @@ publish_status_summary() {
         "$SUMMARY_DONE" \
         "$SUMMARY_TOTAL"
 
-    if (( ! RUN_ONCE )) && [ -n "$prev_done" ] && [ "$SUMMARY_DONE" -gt "$prev_done" ]; then
-        "$SCRIPT_DIR/play-sound.sh" &
+    if (( ! RUN_ONCE )) && [ -n "$prev_done" ] && [ "$SUMMARY_DONE" -gt "$prev_done" ] && ! done_inbox_should_suppress_legacy_done_sound; then
+        "$SCRIPT_DIR/play-sound.sh" </dev/null >/dev/null 2>&1 &
+        disown 2>/dev/null || true
     fi
 }
 

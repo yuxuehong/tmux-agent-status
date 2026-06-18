@@ -12,15 +12,32 @@ WAIT_DIR="$STATUS_DIR/wait"
 source "$SCRIPT_DIR/lib/session-status.sh"
 # shellcheck source=lib/selection-targets.sh
 source "$SCRIPT_DIR/lib/selection-targets.sh"
+# shellcheck source=lib/done-inbox.sh
+source "$SCRIPT_DIR/lib/done-inbox.sh"
 
 status_icon() {
     case "$1" in
+        tool-running) printf '\033[1;33m⚙\033[0m' ;;
         working) printf '\033[1;33m⣾\033[0m' ;;
+        waiting-approval) printf '\033[1;31m!\033[0m' ;;
         done) printf '\033[1;32m✓\033[0m' ;;
         ask) printf '\033[1;31m?\033[0m' ;;
         wait) printf '\033[1;36m⏸\033[0m' ;;
         parked) printf '\033[1;35mP\033[0m' ;;
         *) printf '\033[90m·\033[0m' ;;
+    esac
+}
+
+status_label() {
+    case "$1" in
+        tool-running) echo "tool" ;;
+        working) echo "working" ;;
+        waiting-approval) echo "approval" ;;
+        done) echo "done" ;;
+        ask) echo "ask" ;;
+        wait) echo "wait" ;;
+        parked) echo "parked" ;;
+        *) echo "idle" ;;
     esac
 }
 
@@ -129,6 +146,12 @@ toggle_expand() {
                 state_remove_prefixed_lines "$EXPANDED_WINDOWS_FILE" "${sel_name}:w"
             else
                 state_add_line "$EXPANDED_SESSIONS_FILE" "$sel_name"
+                local pane_session="" window_index=""
+                while IFS=$'\t' read -r pane_session window_index; do
+                    [ "$pane_session" = "$sel_name" ] || continue
+                    [ -n "$window_index" ] || continue
+                    state_add_line "$EXPANDED_WINDOWS_FILE" "${sel_name}:w${window_index}"
+                done < <(tmux list-panes -a -F "#{session_name}"$'\t'"#{window_index}" 2>/dev/null)
             fi
             ;;
         window)
@@ -174,6 +197,8 @@ get_switcher_rows() {
         pane_cmd[$pane_id]="$cmd"
     done < <(tmux list-panes -a -F \
         "#{session_name}${tab}#{pane_id}${tab}#{window_index}${tab}#{window_name}${tab}#{pane_current_command}${tab}#{pane_title}" 2>/dev/null)
+
+    done_inbox_switcher_rows
 
     for session in "${session_order[@]}"; do
         local win_list="${session_windows[$session]:-}"
@@ -238,9 +263,9 @@ get_switcher_rows() {
                 pane_status=$(get_pane_status "$session" "$pane")
                 pane_icon=$(status_icon "$pane_status")
                 badge=$(pane_agent_badge "$session" "$pane")
-                printf 'P\t%s:%s\t%b      • [pane] %s / %s : %s%b\n' \
+                printf 'P\t%s:%s\t%b      • [pane] %s / %s : %s [%s]%b\n' \
                     "$session" "$pane" "$pane_icon" "$session" "${window_name[$window_key]}" \
-                    "${pane_cmd[$pane]:-shell}" "$badge"
+                    "${pane_cmd[$pane]:-shell}" "$(status_label "$pane_status")" "$badge"
             done
         done
     done
@@ -291,6 +316,17 @@ perform_popup_close() {
     fi
 }
 
+perform_popup_interrupt() {
+    local sel_name="$1"
+    local sel_type="$2"
+    local prompt interrupt_cmd confirm_cmd
+
+    prompt=$(selection_interrupt_prompt "$sel_name" "$sel_type")
+    printf -v interrupt_cmd '%q ' "$SCRIPT_DIR/interrupt-target.sh" "$sel_name" "$sel_type"
+    printf -v confirm_cmd 'run-shell -b %q' "$interrupt_cmd"
+    tmux confirm-before -b -p "$prompt" "$confirm_cmd"
+}
+
 emit_close_fzf_actions() {
     local sel_name="$1"
     local sel_type="$2"
@@ -302,6 +338,26 @@ emit_close_fzf_actions() {
         printf 'execute-silent(bash %q --state-dir %q --close %q %q)+reload(bash %q --state-dir %q --rows)\n' \
             "$0" "$SWITCHER_STATE_DIR" "$sel_name" "$sel_type" "$0" "$SWITCHER_STATE_DIR"
     fi
+}
+
+emit_interrupt_fzf_actions() {
+    local sel_name="$1"
+    local sel_type="$2"
+
+    printf 'execute-silent(bash %q --popup-interrupt %q %q)+abort\n' \
+        "$0" "$sel_name" "$sel_type"
+}
+
+mark_selection_done_read() {
+    local sel_name="$1"
+    local sel_type="$2"
+    local session pane_id
+
+    session=$(selection_session "$sel_name" "$sel_type")
+    while IFS= read -r pane_id; do
+        [ -n "$pane_id" ] || continue
+        done_inbox_mark_pane_read "$session" "$pane_id"
+    done < <(selection_list_panes "$sel_name" "$sel_type")
 }
 
 parse_args() {
@@ -319,11 +375,14 @@ parse_args() {
                 SWITCHER_COMMAND="$1"
                 shift
                 ;;
-            --close|--popup-close|--toggle-expand|--close-fzf-actions)
+            --close|--popup-close|--popup-interrupt|--toggle-expand|--close-fzf-actions|--interrupt-fzf-actions|--open-done|--mark-done-target)
                 SWITCHER_COMMAND="$1"
                 SWITCHER_ARG1="${2:-}"
                 SWITCHER_ARG2="${3:-}"
-                shift 3
+                case "$1" in
+                    --open-done) shift 2 ;;
+                    *) shift 3 ;;
+                esac
                 ;;
             *)
                 return 0
@@ -407,12 +466,28 @@ case "${SWITCHER_COMMAND:-}" in
         perform_popup_close "$SWITCHER_ARG1" "$SWITCHER_ARG2"
         exit 0
         ;;
+    --popup-interrupt)
+        perform_popup_interrupt "$SWITCHER_ARG1" "$SWITCHER_ARG2"
+        exit 0
+        ;;
     --toggle-expand)
         toggle_expand "$SWITCHER_ARG1" "$SWITCHER_ARG2"
         exit 0
         ;;
     --close-fzf-actions)
         emit_close_fzf_actions "$SWITCHER_ARG1" "$SWITCHER_ARG2"
+        exit 0
+        ;;
+    --interrupt-fzf-actions)
+        emit_interrupt_fzf_actions "$SWITCHER_ARG1" "$SWITCHER_ARG2"
+        exit 0
+        ;;
+    --open-done)
+        done_inbox_open "$SWITCHER_ARG1"
+        exit 0
+        ;;
+    --mark-done-target)
+        mark_selection_done_read "$SWITCHER_ARG1" "$SWITCHER_ARG2"
         exit 0
         ;;
     --reset)
@@ -439,14 +514,15 @@ selected=$(get_switcher_rows | fzf \
     --no-sort \
     --no-preview \
     --prompt="  " \
-    --header=$'\033[90mctrl-j/k scroll  tab expand/collapse  ctrl-x close  ctrl-p park  ctrl-w wait  ctrl-r reset\033[0m' \
+    --header=$'\033[90mctrl-j/k scroll  tab expand/collapse  ctrl-c interrupt  ctrl-x close  ctrl-p park  ctrl-w wait  ctrl-r reset\033[0m' \
     --header-first \
     --bind="ctrl-j:down,ctrl-k:up" \
     --bind="tab:execute-silent(bash '$0' --state-dir '$state_dir' --toggle-expand {2} {1})+reload(bash '$0' --state-dir '$state_dir' --rows)" \
     --bind="ctrl-p:execute-silent(bash '$SCRIPT_DIR/park-target.sh' {2} {1})+reload(bash '$0' --state-dir '$state_dir' --rows)" \
     --bind="ctrl-w:execute-silent(bash '$SCRIPT_DIR/wait-target.sh' {2} {1})+abort" \
     --bind="ctrl-r:reload(bash '$0' --state-dir '$state_dir' --reset-rows)" \
-    --bind="ctrl-x:transform(bash '$0' --state-dir '$state_dir' --close-fzf-actions {2} {1})" \
+    --bind="ctrl-c:execute-silent(bash '$0' --popup-interrupt {2} {1})+abort" \
+    --bind="ctrl-x:execute-silent(bash '$0' --popup-close {2} {1})+abort" \
     --layout=reverse \
     --info=hidden \
     --no-separator \
@@ -457,5 +533,10 @@ selected=$(get_switcher_rows | fzf \
 # ─── Switch to selected target ────────────────────────────────────
 if [ -n "$selected" ]; then
     IFS=$'\t' read -r sel_type sel_name _ <<< "$selected"
-    selection_switch_client "$sel_name" "$sel_type"
+    if [ "$sel_type" = "D" ]; then
+        done_inbox_open "$sel_name"
+    elif [ "$sel_type" != "G" ]; then
+        selection_switch_client "$sel_name" "$sel_type"
+        mark_selection_done_read "$sel_name" "$sel_type"
+    fi
 fi

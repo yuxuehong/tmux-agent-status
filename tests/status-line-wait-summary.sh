@@ -70,7 +70,7 @@ echo "wait" > "$STATUS_DIR/done-session-remote.status"
 echo $(( $(date +%s) + 600 )) > "$WAIT_DIR/wait-session.wait"
 
 summary_output="$(run_status_line)"
-assert_eq "#[fg=yellow,bold]⚡ agent working#[default] #[fg=cyan,bold]⏸ 1 waiting#[default] #[fg=green]✓ 1 done#[default]" "$summary_output" "wait sessions should render as a separate status-bar segment"
+assert_eq "#[fg=yellow,bold]⚡ agent working#[default] #[fg=cyan,bold]⏸ 1 waiting#[default]" "$summary_output" "active summaries should not include plain done counts"
 if [ -f "$STATUS_DIR/done-session-remote.status" ]; then
     echo "Assertion failed: stale remote cache for a non-SSH session should be removed" >&2
     exit 1

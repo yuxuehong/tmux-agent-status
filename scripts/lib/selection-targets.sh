@@ -152,6 +152,12 @@ selection_close_prompt() {
     esac
 }
 
+selection_interrupt_prompt() {
+    local label
+    label=$(selection_label "$1" "$2") || return 1
+    printf 'Send Ctrl-C to %s?' "$label"
+}
+
 selection_list_panes() {
     local sel_name="$1"
     local sel_type="$2"

@@ -49,8 +49,9 @@ find_ancestor_pane() {
 # ─── State priority ───────────────────────────────────────────────
 _state_pri() {
     case "$1" in
-        working) echo 5 ;; wait)    echo 4 ;; ask)     echo 3 ;;
-        done)    echo 2 ;; parked)  echo 1 ;; *)       echo 0 ;;
+        tool-running) echo 6 ;; working) echo 5 ;;
+        waiting-approval|ask) echo 4 ;; wait) echo 3 ;;
+        done) echo 2 ;; parked) echo 1 ;; *) echo 0 ;;
     esac
 }
 
@@ -263,16 +264,16 @@ collect_data() {
     # ── 5a. Shared status-line summary counts ────────────────────
     for sname in "${!sess_state[@]}"; do
         case "${sess_state[$sname]}" in
-            working)
+            working|tool-running)
                 ((SUMMARY_WORKING++))
                 ((SUMMARY_TOTAL++))
                 SUMMARY_HAS_WORKING=1
                 ;;
-            wait)
+            wait|waiting-approval|ask)
                 ((SUMMARY_WAITING++))
                 ((SUMMARY_TOTAL++))
                 ;;
-            done|ask)
+            done)
                 ((SUMMARY_DONE++))
                 ((SUMMARY_TOTAL++))
                 ;;
@@ -293,7 +294,9 @@ collect_data() {
             seen+="$pid "
             local rest="${ap#*:}"; local ps="${rest#*:}"
             case "$ps" in
-                working) ((pw++)) ;; done|ask) ((pd++)) ;; wait) ((pwt++)) ;;
+                working|tool-running) ((pw++)) ;;
+                done) ((pd++)) ;;
+                wait|waiting-approval|ask) ((pwt++)) ;;
             esac
             ((count++))
         done
@@ -452,7 +455,7 @@ collect_data() {
             if (( ${#arr[@]} <= 1 )); then
                 local ap="${arr[0]:-}"
                 local pst="${ap#*:}"; pst="${pst#*:}"
-                [[ "$pst" == "done" || "$pst" == "ask" ]] && inbox+=("I|${sname}||${sname}|done")
+                [[ "$pst" == "done" ]] && inbox+=("I|${sname}||${sname}|done")
                 continue
             fi
 
@@ -487,7 +490,7 @@ collect_data() {
                     local r="${ap#*:}"
                     local aname="${r%%:*}"
                     local pst="${r#*:}"
-                    [[ "$pst" == "done" || "$pst" == "ask" ]] && inbox+=("I|${sname}|${pid}|${sname} › ${aname} #${ai}|done")
+                    [[ "$pst" == "done" ]] && inbox+=("I|${sname}|${pid}|${sname} › ${aname} #${ai}|done")
                 done < <(tmux list-panes -t "${sname}:${only_wi}" -F "#{pane_id}" 2>/dev/null)
             else
                 local wi=""
@@ -500,7 +503,7 @@ collect_data() {
                     for wap in ${_ib_win[$wi]}; do
                         local ws="${wap#*:}"
                         ws="${ws#*:}"
-                        [[ "$ws" == "done" || "$ws" == "ask" ]] && any_done=1
+                        [[ "$ws" == "done" ]] && any_done=1
                     done
                     (( any_done )) && inbox+=("I|${sname}|w${wi}|${sname} › ${wname}|done")
                 done < <(tmux list-windows -t "$sname" -F "#{window_index}" 2>/dev/null)
@@ -511,7 +514,7 @@ collect_data() {
 
         [[ -n "${worktree_parent[$sname]:-}" ]] && continue
         local st="${eff_state[$sname]}"
-        [[ "$st" == "done" || "$st" == "ask" ]] && inbox+=("I|${sname}||${sname}|done")
+        [[ "$st" == "done" ]] && inbox+=("I|${sname}||${sname}|done")
     done
 
     if (( ${#inbox[@]} > 0 )); then

@@ -22,8 +22,16 @@ set -euo pipefail
 case "\${1:-}" in
     list-panes)
         if [ "\${2:-}" = "-a" ]; then
-            printf 'repo${tab}%%1${tab}0${tab}main${tab}bash${tab}\n'
-            printf 'repo${tab}%%2${tab}1${tab}review${tab}nvim${tab}\n'
+            case "\${4:-}" in
+                *pane_id*)
+                    printf 'repo${tab}%%1${tab}0${tab}main${tab}bash${tab}\n'
+                    printf 'repo${tab}%%2${tab}1${tab}review${tab}nvim${tab}\n'
+                    ;;
+                *window_index*)
+                    printf 'repo${tab}0\n'
+                    printf 'repo${tab}1\n'
+                    ;;
+            esac
             exit 0
         fi
         exit 1
@@ -76,21 +84,22 @@ expanded_session_output="$(PATH="$FAKE_BIN:$PATH" HOME="$TEST_HOME" "$REPO_DIR/s
 
 assert_contains "[window] repo / main" "$expanded_session_output" "expanded sessions should reveal their windows"
 assert_contains "[window] repo / review" "$expanded_session_output" "expanded sessions should reveal all windows"
-assert_not_contains "[pane] repo / review : nvim" "$expanded_session_output" "panes should stay hidden until the window is expanded"
-
-PATH="$FAKE_BIN:$PATH" HOME="$TEST_HOME" \
-    "$REPO_DIR/scripts/hook-based-switcher.sh" --state-dir "$STATE_DIR" --toggle-expand "repo:w1" "P"
-
-expanded_window_output="$(PATH="$FAKE_BIN:$PATH" HOME="$TEST_HOME" "$REPO_DIR/scripts/hook-based-switcher.sh" --state-dir "$STATE_DIR" --list)"
-
-assert_contains "[pane] repo / review : nvim" "$expanded_window_output" "expanded windows should reveal their panes"
+assert_contains "[pane] repo / main : bash" "$expanded_session_output" "expanded sessions should reveal panes in every window"
+assert_contains "[pane] repo / review : nvim" "$expanded_session_output" "expanded sessions should reveal panes in every window"
 
 PATH="$FAKE_BIN:$PATH" HOME="$TEST_HOME" \
     "$REPO_DIR/scripts/hook-based-switcher.sh" --state-dir "$STATE_DIR" --toggle-expand "repo:w1" "P"
 
 collapsed_window_output="$(PATH="$FAKE_BIN:$PATH" HOME="$TEST_HOME" "$REPO_DIR/scripts/hook-based-switcher.sh" --state-dir "$STATE_DIR" --list)"
 
-assert_not_contains "[pane] repo / review : nvim" "$collapsed_window_output" "toggling the same window should collapse its panes"
+assert_not_contains "[pane] repo / review : nvim" "$collapsed_window_output" "toggling an expanded window should collapse its panes"
+
+PATH="$FAKE_BIN:$PATH" HOME="$TEST_HOME" \
+    "$REPO_DIR/scripts/hook-based-switcher.sh" --state-dir "$STATE_DIR" --toggle-expand "repo:w1" "P"
+
+expanded_window_output="$(PATH="$FAKE_BIN:$PATH" HOME="$TEST_HOME" "$REPO_DIR/scripts/hook-based-switcher.sh" --state-dir "$STATE_DIR" --list)"
+
+assert_contains "[pane] repo / review : nvim" "$expanded_window_output" "toggling the same window again should reveal its panes"
 
 PATH="$FAKE_BIN:$PATH" HOME="$TEST_HOME" \
     "$REPO_DIR/scripts/hook-based-switcher.sh" --state-dir "$STATE_DIR" --toggle-expand "repo" "S"

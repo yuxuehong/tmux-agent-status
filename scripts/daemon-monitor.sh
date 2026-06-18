@@ -22,9 +22,8 @@ if [ -f "$MONITOR_PID_FILE" ]; then
 fi
 
 # Start monitoring in background
+tmux list-sessions >/dev/null 2>&1 || exit 0
 (
-    echo $$ > "$MONITOR_PID_FILE"
-
     while tmux list-sessions >/dev/null 2>&1; do
         # Check if smart-monitor is running
         if [ -f "$DAEMON_PID_FILE" ]; then
@@ -55,3 +54,6 @@ fi
         rm -f "$DAEMON_PID_FILE"
     fi
 ) &
+monitor_pid=$!
+echo "$monitor_pid" > "$MONITOR_PID_FILE"
+disown 2>/dev/null || true

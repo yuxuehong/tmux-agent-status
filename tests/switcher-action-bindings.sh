@@ -34,5 +34,6 @@ assert_not_contains '--bind="x:' "plain x should not be bound in the switcher"
 assert_not_contains '--bind="p:' "plain p should not be bound in the switcher"
 assert_not_contains '--bind="w:' "plain w should not be bound in the switcher"
 assert_not_contains '--bind="alt-x:' "alt-x should no longer be bound in the switcher"
+assert_not_contains 'transform(' "switcher should avoid fzf transform action for fzf 0.44 compatibility"
 
 echo "switcher action binding regression checks passed"
