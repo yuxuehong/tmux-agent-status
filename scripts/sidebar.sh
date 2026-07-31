@@ -13,6 +13,8 @@ source "$CURRENT_DIR/lib/session-status.sh"
 source "$CURRENT_DIR/lib/sidebar-clients.sh"
 # shellcheck source=lib/sidebar-status.sh
 source "$CURRENT_DIR/lib/sidebar-status.sh"
+# shellcheck source=lib/sidebar-lifecycle.sh
+source "$CURRENT_DIR/lib/sidebar-lifecycle.sh"
 # shellcheck source=lib/sidebar-selection.sh
 source "$CURRENT_DIR/lib/sidebar-selection.sh"
 # shellcheck source=lib/selection-targets.sh
@@ -135,15 +137,10 @@ _LAST_LIFECYCLE_CHECK=0
 _check_lifecycle() {
     local now
     now="$(date +%s)"
-    (( now - _LAST_LIFECYCLE_CHECK < 5 )) && return 0
+    sidebar_lifecycle_should_check "$now" "$_LAST_LIFECYCLE_CHECK" || return 0
     _LAST_LIFECYCLE_CHECK="$now"
 
-    if [[ -n "${SELF_PANE:-}" ]]; then
-        tmux list-panes -a -F '#{pane_id}' 2>/dev/null | grep -Fxq "$SELF_PANE" || exit 0
-        return 0
-    fi
-
-    if (( PREVIEW_MODE )) && [[ "$PPID" == "1" ]]; then
+    if sidebar_lifecycle_should_exit "$PREVIEW_MODE" "${SELF_PANE:-}" "$$"; then
         exit 0
     fi
 }

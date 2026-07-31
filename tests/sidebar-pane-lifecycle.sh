@@ -8,13 +8,17 @@ TEST_HOME="$TMP_DIR/home"
 STATUS_DIR="$TEST_HOME/.cache/tmux-agent-status"
 SIDEBAR_CLIENT_DIR="$STATUS_DIR/sidebar-clients"
 LEAKED_PID=""
+LEAKED_PID_MATCH=""
 TMUX_SOCKET="$TMP_DIR/tmux.sock"
 
 mkdir -p "$TEST_HOME"
 
 cleanup() {
     if [[ -n "$LEAKED_PID" ]] && kill -0 "$LEAKED_PID" 2>/dev/null; then
-        kill -KILL "$LEAKED_PID" 2>/dev/null || true
+        leaked_command="$(ps -o command= -p "$LEAKED_PID" 2>/dev/null || true)"
+        if [[ -n "$LEAKED_PID_MATCH" && "$leaked_command" == *"$LEAKED_PID_MATCH"* ]]; then
+            kill -KILL "$LEAKED_PID" 2>/dev/null || true
+        fi
     fi
 
     env HOME="$TEST_HOME" tmux -S "$TMUX_SOCKET" kill-server >/dev/null 2>&1 || true
@@ -58,6 +62,8 @@ kill -0 "$sidebar_pid" 2>/dev/null || {
     echo "FAIL: sidebar PID $sidebar_pid was not alive after registration" >&2
     exit 1
 }
+LEAKED_PID="$sidebar_pid"
+LEAKED_PID_MATCH="$REPO_DIR/scripts/sidebar.sh"
 
 tmux_cmd kill-pane -t "$sidebar_pane"
 
@@ -69,6 +75,8 @@ for ((i = 0; i < 70; i++)); do
     [[ -e "$registration_file" ]] && reg_exists=1
 
     if (( pid_alive == 0 && reg_exists == 0 )); then
+        LEAKED_PID=""
+        LEAKED_PID_MATCH=""
         echo "sidebar pane lifecycle checks passed"
         exit 0
     fi
@@ -77,7 +85,6 @@ for ((i = 0; i < 70; i++)); do
 done
 
 if kill -0 "$sidebar_pid" 2>/dev/null; then
-    LEAKED_PID="$sidebar_pid"
     echo "FAIL: sidebar PID $sidebar_pid survived pane teardown" >&2
     exit 1
 fi
