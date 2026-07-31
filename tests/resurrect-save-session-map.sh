@@ -1,0 +1,191 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+TMP_DIR="$(mktemp -d)"
+trap 'rm -rf "$TMP_DIR"' EXIT
+
+TEST_HOME="$TMP_DIR/home"
+FAKE_BIN="$TMP_DIR/bin"
+STATUS_DIR="$TEST_HOME/.cache/tmux-agent-status"
+PANE_DIR="$STATUS_DIR/panes"
+META_DIR="$STATUS_DIR/meta"
+SNAPSHOT_FILE="$TMP_DIR/save-state.txt"
+TMUX_LOG="$TMP_DIR/tmux.log"
+PS_LOG="$TMP_DIR/ps.log"
+
+mkdir -p "$FAKE_BIN" "$PANE_DIR" "$META_DIR"
+
+cat > "$FAKE_BIN/tmux" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+
+printf '%s\n' "$*" >> "$TMUX_LOG"
+
+if [ "${1:-}" = "list-panes" ] && [ "${2:-}" = "-a" ] && [ "${3:-}" = "-F" ]; then
+    python3 - <<'PY'
+rows = [
+    ("zeta", "3", "0", "%1", "100", "/work/zeta", "zsh", "0"),
+    ("zeta", "3", "1", "%2", "200", "/work/zeta", "zsh", "0"),
+    ("zeta", "3", "2", "%3", "300", "/work/zeta", "zsh", "0"),
+    ("zeta", "3", "3", "%4", "400", "/work/zeta", "zsh", "0"),
+    ("zeta", "3", "4", "%5", "500", "/work/zeta", "zsh", "0"),
+    ("zeta", "3", "5", "%6", "600", "/work/zeta", "zsh", "1"),
+    ("alpha", "1", "2", "%7", "700", "/work/alpha", "bash", "0"),
+]
+for row in rows:
+    print("\x1f".join(row))
+PY
+    exit 0
+fi
+
+exit 1
+EOF
+chmod +x "$FAKE_BIN/tmux"
+
+cat > "$FAKE_BIN/ps" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+
+printf '%s\n' "$*" >> "$PS_LOG"
+
+if [ "$#" -ne 2 ] || [ "$1" != "-eo" ] || [ "$2" != "pid=,ppid=,args=" ]; then
+    exit 1
+fi
+
+cat <<'OUT'
+  100     1 -zsh
+  101   100 /opt/homebrew/bin/codex --model gpt-5
+  200     1 -zsh
+  201   200 /usr/local/bin/codex --model gpt-5
+  300     1 -zsh
+  301   300 claude --model opus
+  400     1 -zsh
+  401   400 /opt/homebrew/bin/codex --model gpt-5
+  500     1 -zsh
+  501   500 /opt/homebrew/bin/codex --model gpt-5
+  600     1 -zsh
+  601   600 /opt/homebrew/bin/codex --model gpt-5
+  700     1 -bash
+  701   700 /Applications/Codex.app/Contents/MacOS/codex resume
+OUT
+EOF
+chmod +x "$FAKE_BIN/ps"
+
+cat > "$PANE_DIR/zeta_%1.agent" <<'EOF'
+codex
+EOF
+cat > "$PANE_DIR/zeta_%2.agent" <<'EOF'
+claude
+EOF
+cat > "$PANE_DIR/zeta_%3.agent" <<'EOF'
+codex
+EOF
+cat > "$PANE_DIR/zeta_%4.agent" <<'EOF'
+codex
+EOF
+cat > "$PANE_DIR/zeta_%5.agent" <<'EOF'
+codex
+EOF
+cat > "$PANE_DIR/zeta_%6.agent" <<'EOF'
+codex
+EOF
+cat > "$PANE_DIR/alpha_%7.agent" <<'EOF'
+codex
+EOF
+
+cat > "$META_DIR/zeta_%1.json" <<'EOF'
+{"session_id":"11111111-1111-1111-1111-111111111111","cwd":"/work/zeta","prompt_length":99}
+EOF
+cat > "$META_DIR/zeta_%2.json" <<'EOF'
+{"session_id":"aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa","cwd":"/work/zeta"}
+EOF
+cat > "$META_DIR/zeta_%3.json" <<'EOF'
+{"session_id":"33333333-3333-3333-3333-333333333333","cwd":"/work/zeta"}
+EOF
+cat > "$META_DIR/zeta_%4.json" <<'EOF'
+{"session_id":
+EOF
+cat > "$META_DIR/zeta_%5.json" <<'EOF'
+{"session_id":"not-a-uuid","cwd":"/work/zeta"}
+EOF
+cat > "$META_DIR/zeta_%6.json" <<'EOF'
+{"session_id":"66666666-6666-6666-6666-666666666666","cwd":"/work/zeta"}
+EOF
+cat > "$META_DIR/alpha_%7.json" <<'EOF'
+{"session_id":"22222222-2222-2222-2222-222222222222","cwd":"/work/alpha","turn_id":"turn-secret"}
+EOF
+
+python3 - "$SNAPSHOT_FILE" <<'PY'
+from pathlib import Path
+import sys
+
+payload = (
+    b"pane\t%1\talpha\n"
+    b"window\t1\tmain\n"
+    b"state\tzoomed\n"
+    b"tmux_agent_status_v1\t{\"session\":\"old\",\"window_index\":\"9\",\"pane_index\":\"9\",\"cwd\":\"/old\",\"session_id\":\"99999999-9999-9999-9999-999999999999\"}\n"
+    b"tmux_agent_status_v1\t{\"session\":\"old2\",\"window_index\":\"8\",\"pane_index\":\"8\",\"cwd\":\"/old2\",\"session_id\":\"88888888-8888-8888-8888-888888888888\"}\n"
+)
+Path(sys.argv[1]).write_bytes(payload)
+PY
+chmod 640 "$SNAPSHOT_FILE"
+
+PATH="$FAKE_BIN:$PATH" \
+HOME="$TEST_HOME" \
+TMUX_LOG="$TMUX_LOG" \
+PS_LOG="$PS_LOG" \
+"$REPO_DIR/scripts/codex-resurrect.sh" save "$SNAPSHOT_FILE"
+
+python3 - "$SNAPSHOT_FILE" <<'PY'
+from pathlib import Path
+import sys
+
+data = Path(sys.argv[1]).read_bytes()
+expected = (
+    b"pane\t%1\talpha\n"
+    b"window\t1\tmain\n"
+    b"state\tzoomed\n"
+    b"tmux_agent_status_v1\t{\"cwd\":\"/work/alpha\",\"pane_index\":\"2\",\"session\":\"alpha\",\"session_id\":\"22222222-2222-2222-2222-222222222222\",\"window_index\":\"1\"}\n"
+    b"tmux_agent_status_v1\t{\"cwd\":\"/work/zeta\",\"pane_index\":\"0\",\"session\":\"zeta\",\"session_id\":\"11111111-1111-1111-1111-111111111111\",\"window_index\":\"3\"}\n"
+)
+if data != expected:
+    raise SystemExit(f"unexpected snapshot bytes: {data!r}")
+PY
+
+if [ "$(stat -f '%Lp' "$SNAPSHOT_FILE")" != "640" ]; then
+    echo "Assertion failed: save should preserve snapshot mode" >&2
+    exit 1
+fi
+
+if [ "$(wc -l < "$TMUX_LOG" | tr -d '[:space:]')" != "1" ]; then
+    echo "Assertion failed: save should call tmux list-panes exactly once" >&2
+    cat "$TMUX_LOG" >&2
+    exit 1
+fi
+
+if [ "$(cat "$TMUX_LOG")" != "list-panes -a -F #{session_name}#{window_index}#{pane_index}#{pane_id}#{pane_pid}#{pane_current_path}#{pane_current_command}#{pane_dead}" ]; then
+    echo "Assertion failed: save should request stable pane coordinates with unit separators" >&2
+    cat "$TMUX_LOG" >&2
+    exit 1
+fi
+
+if [ "$(cat "$PS_LOG")" != "-eo pid=,ppid=,args=" ]; then
+    echo "Assertion failed: save should use one full ps snapshot" >&2
+    cat "$PS_LOG" >&2
+    exit 1
+fi
+
+if grep -Fq '99999999-9999-9999-9999-999999999999' "$SNAPSHOT_FILE"; then
+    echo "Assertion failed: save should replace stale namespaced records" >&2
+    exit 1
+fi
+
+if grep -F 'tmux_agent_status_v1	' "$SNAPSHOT_FILE" | grep -Eq 'prompt|turn_id|permission|pane_id|current_command'; then
+    echo "Assertion failed: save should only persist stable coordinates, cwd, and session_id" >&2
+    cat "$SNAPSHOT_FILE" >&2
+    exit 1
+fi
+
+echo "resurrect save session map checks passed"
