@@ -20,12 +20,24 @@ _COLLECT_LIB_LOADED=1
 
 # ─── PID ancestry helpers ─────────────────────────────────────────
 
+_COLLECT_AGENT_LINES=()
+
 _build_pid_map() {
     PID_PPID=()
-    while read -r p pp; do
-        [ -z "$p" ] && continue
-        PID_PPID[$p]="$pp"
-    done < <(ps -eo pid=,ppid= 2>/dev/null)
+    _COLLECT_AGENT_LINES=()
+
+    local line pid ppid args
+    while IFS= read -r line; do
+        [[ "$line" =~ ^[[:space:]]*([0-9]+)[[:space:]]+([0-9]+)([[:space:]]+(.*))?$ ]] || continue
+        pid="${BASH_REMATCH[1]}"
+        ppid="${BASH_REMATCH[2]}"
+        args="${BASH_REMATCH[4]:-}"
+
+        PID_PPID[$pid]="$ppid"
+        if [[ "$args" =~ (^|[[:space:]/])(claude|codex)([[:space:]]|$) ]]; then
+            _COLLECT_AGENT_LINES+=("${pid}"$'\t'"${args}")
+        fi
+    done < <(ps -eo pid=,ppid=,args= 2>/dev/null)
 }
 
 # Walk up the process tree from $1 looking for any PID in the
@@ -196,28 +208,29 @@ collect_data() {
         KNOWN_AGENTS["${owner}:${pid_id}"]="$agent_name"
     done
 
-    # Find agent processes — pgrep globally, walk UP to find owning pane.
-    local agent_lines
-    agent_lines=$(pgrep -a "claude|codex" 2>/dev/null || true)
-    if [[ -n "$agent_lines" ]]; then
-        _build_pid_map
-        while IFS= read -r apid_line; do
-            [ -z "$apid_line" ] && continue
-            local apid="${apid_line%% *}"
-            local acmd="${apid_line#* }"
-            local agent_name="agent"
-            [[ "$acmd" == *claude* ]] && agent_name="claude"
-            [[ "$acmd" == *codex* ]] && agent_name="codex"
+    # Find agent processes from one full ps snapshot, then walk UP to the
+    # owning pane. The same snapshot also supplies the PID ancestry map.
+    _build_pid_map
+    local apid_line
+    for apid_line in "${_COLLECT_AGENT_LINES[@]}"; do
+        local apid="${apid_line%%$'\t'*}"
+        local acmd="${apid_line#*$'\t'}"
+        local agent_name="agent"
+        [[ "$acmd" =~ (^|[[:space:]/])claude([[:space:]]|$) ]] && agent_name="claude"
+        [[ "$acmd" =~ (^|[[:space:]/])codex([[:space:]]|$) ]] && agent_name="codex"
 
-            local pane_pid
-            pane_pid=$(find_ancestor_pane "$apid" "$all_pane_pids") || continue
-            local owner="${pane_to_session[$pane_pid]:-}"
-            [ -z "$owner" ] && continue
-            local pid_id="${pane_to_id[$pane_pid]:-}"
+        local pane_pid
+        pane_pid=$(find_ancestor_pane "$apid" "$all_pane_pids") || continue
+        local owner="${pane_to_session[$pane_pid]:-}"
+        [ -z "$owner" ] && continue
+        local pid_id="${pane_to_id[$pane_pid]:-}"
+        local agent_key="${owner}:${pid_id}"
+        local known_agent="${KNOWN_AGENTS[$agent_key]:-}"
 
-            KNOWN_AGENTS["${owner}:${pid_id}"]="$agent_name"
-        done <<< "$agent_lines"
-    fi
+        if [[ -z "$known_agent" || "$known_agent" == "agent" ]]; then
+            KNOWN_AGENTS[$agent_key]="$agent_name"
+        fi
+    done
 
     # Build sess_agents from KNOWN_AGENTS + per-pane status files.
     declare -A sess_agents
