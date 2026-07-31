@@ -61,6 +61,36 @@ key_enabled() {
     [ -n "$1" ] && [ "$1" != "off" ] && [ "$1" != "none" ] && [ "$1" != "disabled" ]
 }
 
+rollback_codex_resurrect_hook_slot() {
+    local did_set="$1"
+    local option="$2"
+    local expected="$3"
+    local current=""
+    local incomplete=0
+
+    [ "$did_set" = "1" ] || return 0
+
+    if current=$(tmux show-option -gqv "$option" 2>/dev/null); then
+        if [ "$current" = "$expected" ]; then
+            if ! tmux set-option -gu "$option" >/dev/null 2>&1; then
+                incomplete=1
+            fi
+        fi
+    else
+        incomplete=1
+    fi
+
+    if current=$(tmux show-option -gqv "$option" 2>/dev/null); then
+        if [ "$current" = "$expected" ]; then
+            incomplete=1
+        fi
+    else
+        incomplete=1
+    fi
+
+    [ "$incomplete" -eq 0 ]
+}
+
 register_codex_resurrect_hooks() {
     local restore_enabled=""
     restore_enabled=$(tmux show-option -gqv "@agent-codex-session-restore")
@@ -81,36 +111,90 @@ register_codex_resurrect_hooks() {
     local current_post_save=""
     local current_pre_restore=""
     local current_post_restore=""
-    current_post_save=$(tmux show-option -gqv "@resurrect-hook-post-save-layout")
-    current_pre_restore=$(tmux show-option -gqv "@resurrect-hook-pre-restore-all")
-    current_post_restore=$(tmux show-option -gqv "@resurrect-hook-post-restore-all")
+    local initial_read_failed=0
+    if ! current_post_save=$(tmux show-option -gqv "@resurrect-hook-post-save-layout" 2>/dev/null); then
+        initial_read_failed=1
+    fi
+    if ! current_pre_restore=$(tmux show-option -gqv "@resurrect-hook-pre-restore-all" 2>/dev/null); then
+        initial_read_failed=1
+    fi
+    if ! current_post_restore=$(tmux show-option -gqv "@resurrect-hook-post-restore-all" 2>/dev/null); then
+        initial_read_failed=1
+    fi
+    if [ "$initial_read_failed" -ne 0 ]; then
+        tmux display-message "tmux-agent-status: Codex restore hook registration failed; no changes made"
+        return 0
+    fi
 
-    if [ -z "$current_post_save" ] && [ -z "$current_pre_restore" ] && [ -z "$current_post_restore" ]; then
-        if tmux set-option -g "@resurrect-hook-post-save-layout" "$expected_post_save" && \
-           tmux set-option -g "@resurrect-hook-pre-restore-all" "$expected_pre_restore" && \
-           tmux set-option -g "@resurrect-hook-post-restore-all" "$expected_post_restore"; then
+    if [ "$current_post_save" = "$expected_post_save" ] && \
+       [ "$current_pre_restore" = "$expected_pre_restore" ] && \
+       [ "$current_post_restore" = "$expected_post_restore" ]; then
+        return 0
+    fi
+    if [ -n "$current_post_save" ] || [ -n "$current_pre_restore" ] || [ -n "$current_post_restore" ]; then
+        tmux display-message "tmux-agent-status: Codex restore hook conflict; registration skipped"
+        return 0
+    fi
+
+    local did_set_post_save=0
+    local did_set_pre_restore=0
+    local did_set_post_restore=0
+    local registration_failed=0
+
+    if tmux set-option -go "@resurrect-hook-post-save-layout" "$expected_post_save" 2>/dev/null; then
+        did_set_post_save=1
+    else
+        registration_failed=1
+    fi
+    if [ "$registration_failed" -eq 0 ]; then
+        if tmux set-option -go "@resurrect-hook-pre-restore-all" "$expected_pre_restore" 2>/dev/null; then
+            did_set_pre_restore=1
+        else
+            registration_failed=1
+        fi
+    fi
+    if [ "$registration_failed" -eq 0 ]; then
+        if tmux set-option -go "@resurrect-hook-post-restore-all" "$expected_post_restore" 2>/dev/null; then
+            did_set_post_restore=1
+        else
+            registration_failed=1
+        fi
+    fi
+
+    if [ "$registration_failed" -eq 0 ]; then
+        local final_read_failed=0
+        if ! current_post_save=$(tmux show-option -gqv "@resurrect-hook-post-save-layout" 2>/dev/null); then
+            final_read_failed=1
+        fi
+        if ! current_pre_restore=$(tmux show-option -gqv "@resurrect-hook-pre-restore-all" 2>/dev/null); then
+            final_read_failed=1
+        fi
+        if ! current_post_restore=$(tmux show-option -gqv "@resurrect-hook-post-restore-all" 2>/dev/null); then
+            final_read_failed=1
+        fi
+        if [ "$final_read_failed" -eq 0 ] && \
+           [ "$current_post_save" = "$expected_post_save" ] && \
+           [ "$current_pre_restore" = "$expected_pre_restore" ] && \
+           [ "$current_post_restore" = "$expected_post_restore" ]; then
             return 0
         fi
+    fi
 
-        current_post_save=$(tmux show-option -gqv "@resurrect-hook-post-save-layout")
-        current_pre_restore=$(tmux show-option -gqv "@resurrect-hook-pre-restore-all")
-        current_post_restore=$(tmux show-option -gqv "@resurrect-hook-post-restore-all")
-        if [ "$current_post_save" = "$expected_post_save" ]; then
-            tmux set-option -gu "@resurrect-hook-post-save-layout"
-        fi
-        if [ "$current_pre_restore" = "$expected_pre_restore" ]; then
-            tmux set-option -gu "@resurrect-hook-pre-restore-all"
-        fi
-        if [ "$current_post_restore" = "$expected_post_restore" ]; then
-            tmux set-option -gu "@resurrect-hook-post-restore-all"
-        fi
+    local rollback_incomplete=0
+    if ! rollback_codex_resurrect_hook_slot "$did_set_post_save" "@resurrect-hook-post-save-layout" "$expected_post_save"; then
+        rollback_incomplete=1
+    fi
+    if ! rollback_codex_resurrect_hook_slot "$did_set_pre_restore" "@resurrect-hook-pre-restore-all" "$expected_pre_restore"; then
+        rollback_incomplete=1
+    fi
+    if ! rollback_codex_resurrect_hook_slot "$did_set_post_restore" "@resurrect-hook-post-restore-all" "$expected_post_restore"; then
+        rollback_incomplete=1
+    fi
+
+    if [ "$rollback_incomplete" -eq 0 ]; then
         tmux display-message "tmux-agent-status: Codex restore hook registration failed; changes rolled back"
-    elif [ "$current_post_save" = "$expected_post_save" ] && \
-         [ "$current_pre_restore" = "$expected_pre_restore" ] && \
-         [ "$current_post_restore" = "$expected_post_restore" ]; then
-        return 0
     else
-        tmux display-message "tmux-agent-status: Codex restore hook conflict; registration skipped"
+        tmux display-message "tmux-agent-status: Codex restore hook rollback incomplete; manual cleanup required"
     fi
 }
 

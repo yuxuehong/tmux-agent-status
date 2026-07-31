@@ -31,7 +31,7 @@ The plugin gains an opt-in `@agent-codex-session-restore` option. It defaults to
 restore without explicit consent.
 
 When enabled, the plugin installs three handlers only when all three relevant
-tmux-resurrect hook options are empty:
+tmux-resurrect hook options are unset:
 
 - `@resurrect-hook-post-save-layout`
 - `@resurrect-hook-pre-restore-all`
@@ -41,7 +41,8 @@ If any slot is already configured, every existing value is left untouched and
 the README-provided manual chaining setup must be used. tmux-resurrect stores a
 hook as one shell string and appends hook arguments at evaluation time, so
 blindly concatenating commands can redirect the state-file argument away from
-an existing hook.
+an existing hook. An explicitly set empty option is treated as occupied and is
+not overwritten.
 
 The post-save-layout handler enumerates live tmux panes and appends versioned,
 namespaced records to the tmux-resurrect state file passed as its argument:

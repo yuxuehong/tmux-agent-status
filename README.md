@@ -265,13 +265,18 @@ The integration owns these three tmux-resurrect option slots:
 - `@resurrect-hook-pre-restore-all`
 - `@resurrect-hook-post-restore-all`
 
-If all three are empty, the plugin sets all three. If all three already equal
-its commands, reload is a no-op. For every other combination—including one
-occupied slot or a partial previous registration—the plugin displays one
-conflict message and changes none of them. It never appends text to an existing
-hook. If tmux rejects a write during an otherwise empty-slot registration, the
-plugin removes the hook values it just installed and reports one registration
-failure.
+If all three are unset, the plugin creates them with tmux's no-overwrite option
+and verifies all three values. An option explicitly set to an empty string is
+occupied and is never overwritten. If all three already equal the plugin
+commands, reload is a no-op. For every non-empty conflicting combination,
+including one occupied slot or a partial previous registration, the plugin
+displays one conflict message and changes none of them. It never appends text
+to an existing hook.
+
+If an atomic create or verification fails, the plugin rolls back only the slots
+created by that load and verifies the cleanup. A failed cleanup is reported as
+`rollback incomplete; manual cleanup required` rather than claiming a complete
+rollback.
 
 With `/absolute/path/to/tmux-agent-status` replaced by the actual plugin path,
 the three handler command strings are:
@@ -299,26 +304,50 @@ mode="${1:?missing hook mode}"
 shift
 codex_handler="/absolute/path/to/tmux-agent-status/scripts/codex-resurrect.sh"
 
+run_chain() {
+    local previous_handler="$1"
+    local codex_mode="$2"
+    shift 2
+    local previous_status=0
+    local codex_status=0
+
+    "$previous_handler" "$@" || previous_status=$?
+    "$codex_handler" "$codex_mode" "$@"
+    codex_status=$?
+
+    if [ "$previous_status" -ne 0 ]; then
+        return "$previous_status"
+    fi
+    return "$codex_status"
+}
+
 case "$mode" in
     post-save-layout)
-        /absolute/path/to/existing-post-save "$@"
-        "$codex_handler" save "$@"
+        run_chain "/absolute/path/to/existing-post-save" save "$@"
         ;;
     pre-restore-all)
-        /absolute/path/to/existing-pre-restore "$@"
-        "$codex_handler" pre-restore "$@"
+        run_chain "/absolute/path/to/existing-pre-restore" pre-restore "$@"
         ;;
     post-restore-all)
-        /absolute/path/to/existing-post-restore "$@"
-        "$codex_handler" post-restore "$@"
+        run_chain "/absolute/path/to/existing-post-restore" post-restore "$@"
+        ;;
+    *)
+        printf 'unknown hook mode: %s\n' "$mode" >&2
+        exit 2
         ;;
 esac
 ```
 
-Replace each `existing-*` line with the previous hook's logic, or remove it if
-that slot had none. The `"$@"` forwarding in the save branch is essential: it
-passes the snapshot path to both the old handler and `codex-resurrect.sh save`.
-Point all three options at the same executable wrapper:
+Replace each `existing-*` path with an executable containing the previous hook
+logic; use `true` as the previous handler for a slot that had none. The wrapper
+captures its exit status, always runs the Codex handler, and then returns the
+previous handler's non-zero status in preference to the Codex status; when the
+previous handler succeeds, it returns the Codex status. Thus the Codex
+handler's fail-soft behavior does not hide an existing hook failure. The
+example intentionally does not enable `set -e`, so the Codex handler still runs
+after an existing handler fails. The `"$@"` forwarding in the save branch is
+essential: it passes the snapshot path to both handlers. Point all three
+options at the same executable wrapper:
 
 ```tmux
 set -g @resurrect-hook-post-save-layout '"/absolute/path/to/resurrect-chain.sh" post-save-layout'
