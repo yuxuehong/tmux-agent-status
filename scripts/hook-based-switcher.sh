@@ -75,15 +75,59 @@ pane_agent_badge() {
 SWITCHER_STATE_DIR=""
 EXPANDED_SESSIONS_FILE=""
 EXPANDED_WINDOWS_FILE=""
+MODE_FILE=""
 
 configure_state_dir() {
     SWITCHER_STATE_DIR="$1"
-    [ -n "$SWITCHER_STATE_DIR" ] || return 0
+    [ -n "$SWITCHER_STATE_DIR" ] || return 2
 
-    mkdir -p "$SWITCHER_STATE_DIR"
+    mkdir -p "$SWITCHER_STATE_DIR" || return 2
     EXPANDED_SESSIONS_FILE="$SWITCHER_STATE_DIR/expanded_sessions"
     EXPANDED_WINDOWS_FILE="$SWITCHER_STATE_DIR/expanded_windows"
+    MODE_FILE="$SWITCHER_STATE_DIR/mode"
     touch "$EXPANDED_SESSIONS_FILE" "$EXPANDED_WINDOWS_FILE"
+}
+
+current_mode() {
+    local mode=""
+
+    if [ -n "$MODE_FILE" ] && [ -f "$MODE_FILE" ]; then
+        mode=$(< "$MODE_FILE")
+    fi
+
+    case "$mode" in
+        agents) printf 'agents\n' ;;
+        *) printf 'tree\n' ;;
+    esac
+}
+
+set_mode() {
+    local mode="$1"
+
+    [ -n "$MODE_FILE" ] || return 0
+    case "$mode" in
+        tree|agents) printf '%s\n' "$mode" > "$MODE_FILE" ;;
+    esac
+}
+
+toggle_mode() {
+    if [ "$(current_mode)" = "agents" ]; then
+        set_mode tree
+    else
+        set_mode agents
+    fi
+}
+
+agents_mode_priority() {
+    case "$1" in
+        waiting-approval|ask) printf '0\n' ;;
+        done) printf '1\n' ;;
+        tool-running) printf '2\n' ;;
+        working) printf '3\n' ;;
+        wait) printf '4\n' ;;
+        parked) printf '5\n' ;;
+        *) printf '6\n' ;;
+    esac
 }
 
 state_has_line() {
@@ -271,6 +315,50 @@ get_switcher_rows() {
     done
 }
 
+get_agents_rows() {
+    local tab=$'\t'
+
+    {
+        local session="" pane_id="" win_idx="" win_name="" cmd="" pane_title=""
+        local sequence=0
+
+        while IFS=$'\t' read -r session pane_id win_idx win_name cmd pane_title; do
+            [ -n "$session" ] || continue
+            [ -n "$pane_id" ] || continue
+            [ "$pane_title" = "agent-sidebar" ] && continue
+
+            local marker_file="$PANE_DIR/${session}_${pane_id}.agent"
+            local agent=""
+            [ -s "$marker_file" ] || continue
+            IFS= read -r agent < "$marker_file" || true
+            agent=${agent//$'\r'/}
+            agent=${agent//$'\t'/ }
+            [ -n "$agent" ] || continue
+
+            local pane_status pane_priority pane_icon
+            pane_status=$(get_pane_status "$session" "$pane_id")
+            pane_priority=$(agents_mode_priority "$pane_status")
+            pane_icon=$(status_icon "$pane_status")
+
+            printf '%d\t%010d\tP\t%s:%s\t%b  %-8s %s:%s.%s [%s] %s\n' \
+                "$pane_priority" "$sequence" \
+                "$session" "$pane_id" \
+                "$pane_icon" "$(status_label "$pane_status")" \
+                "$session" "$win_idx" "${pane_id#%}" "$agent" "$win_name"
+            sequence=$((sequence + 1))
+        done < <(tmux list-panes -a -F \
+            "#{session_name}${tab}#{pane_id}${tab}#{window_index}${tab}#{window_name}${tab}#{pane_current_command}${tab}#{pane_title}" 2>/dev/null)
+    } | LC_ALL=C sort -k1,1n -k2,2n | cut -f3-
+}
+
+emit_rows_for_mode() {
+    if [ "$(current_mode)" = "agents" ]; then
+        get_agents_rows
+    else
+        get_switcher_rows
+    fi
+}
+
 get_switcher_list() {
     get_switcher_rows | cut -f3-
 }
@@ -368,14 +456,25 @@ parse_args() {
     while [ $# -gt 0 ]; do
         case "$1" in
             --state-dir)
+                [ $# -ge 2 ] || return 1
                 configure_state_dir "$2"
                 shift 2
                 ;;
-            --rows|--list|--reset|--reset-rows)
+            --rows|--rows-tree|--rows-agents|--list|--reset|--reset-rows|--toggle-mode)
                 SWITCHER_COMMAND="$1"
                 shift
                 ;;
+            --set-mode|--request-relaunch)
+                [ $# -ge 2 ] || return 1
+                SWITCHER_COMMAND="$1"
+                SWITCHER_ARG1="${2:-}"
+                shift 2
+                ;;
             --close|--popup-close|--popup-interrupt|--toggle-expand|--close-fzf-actions|--interrupt-fzf-actions|--open-done|--mark-done-target)
+                case "$1" in
+                    --open-done) [ $# -ge 2 ] || return 1 ;;
+                    *) [ $# -ge 3 ] || return 1 ;;
+                esac
                 SWITCHER_COMMAND="$1"
                 SWITCHER_ARG1="${2:-}"
                 SWITCHER_ARG2="${3:-}"
@@ -385,10 +484,46 @@ parse_args() {
                 esac
                 ;;
             *)
-                return 0
+                return 1
                 ;;
         esac
     done
+}
+
+request_relaunch() {
+    local request="$1"
+    local preview_file=""
+    local preview_hidden="0"
+
+    [ -n "$SWITCHER_STATE_DIR" ] || return 2
+    [ -d "$SWITCHER_STATE_DIR" ] || return 2
+    preview_file="$SWITCHER_STATE_DIR/preview-hidden"
+
+    case "$request" in
+        toggle-mode)
+            toggle_mode
+            if [ "$(current_mode)" = "agents" ]; then
+                printf '0\n' > "$preview_file"
+            else
+                printf '1\n' > "$preview_file"
+            fi
+            ;;
+        toggle-preview)
+            if [ -f "$preview_file" ]; then
+                preview_hidden=$(< "$preview_file")
+            fi
+            if [ "$preview_hidden" = "1" ]; then
+                printf '0\n' > "$preview_file"
+            else
+                printf '1\n' > "$preview_file"
+            fi
+            ;;
+        *)
+            return 2
+            ;;
+    esac
+
+    : > "$SWITCHER_STATE_DIR/relaunch"
 }
 
 # ─── Full reset (shared with sidebar.sh) ──────────────────────────
@@ -447,16 +582,36 @@ perform_full_reset() {
 }
 
 # ─── Flag dispatch ────────────────────────────────────────────────
-parse_args "$@"
+parse_args "$@" || exit 2
 
 case "${SWITCHER_COMMAND:-}" in
     --rows)
+        emit_rows_for_mode
+        exit 0
+        ;;
+    --rows-tree)
         get_switcher_rows
+        exit 0
+        ;;
+    --rows-agents)
+        get_agents_rows
         exit 0
         ;;
     --list)
         get_switcher_list
         exit 0
+        ;;
+    --set-mode)
+        set_mode "$SWITCHER_ARG1"
+        exit 0
+        ;;
+    --toggle-mode)
+        toggle_mode
+        exit 0
+        ;;
+    --request-relaunch)
+        request_relaunch "$SWITCHER_ARG1"
+        exit $?
         ;;
     --close)
         perform_close "$SWITCHER_ARG1" "$SWITCHER_ARG2"
@@ -497,27 +652,96 @@ case "${SWITCHER_COMMAND:-}" in
         ;;
     --reset-rows)
         perform_full_reset
-        get_switcher_rows
+        emit_rows_for_mode
         exit 0
         ;;
 esac
 
 # ─── Main: fzf picker ────────────────────────────────────────────
-state_dir=$(mktemp -d "${TMPDIR:-/tmp}/tmux-agent-status-switcher.XXXXXX")
-trap 'rm -rf "$state_dir"' EXIT
+if [ -n "${TMUX_AGENT_SWITCHER_STATE_DIR:-}" ]; then
+    state_dir="$TMUX_AGENT_SWITCHER_STATE_DIR"
+    own_state_dir=0
+else
+    state_dir=$(mktemp -d "${TMPDIR:-/tmp}/tmux-agent-status-switcher.XXXXXX")
+    own_state_dir=1
+fi
 configure_state_dir "$state_dir"
 
-selected=$(get_switcher_rows | fzf \
+initial_mode=""
+if [ -f "$MODE_FILE" ]; then
+    initial_mode=$(< "$MODE_FILE")
+fi
+case "$initial_mode" in
+    tree|agents) ;;
+    *)
+        initial_mode="${TMUX_AGENT_SWITCHER_MODE:-tree}"
+        case "$initial_mode" in
+            tree|agents) ;;
+            *) initial_mode="tree" ;;
+        esac
+        set_mode "$initial_mode"
+        ;;
+esac
+
+preview_file="$state_dir/preview-hidden"
+preview_hidden=""
+if [ -f "$preview_file" ]; then
+    preview_hidden=$(< "$preview_file")
+fi
+case "$preview_hidden" in
+    0|1) ;;
+    *)
+        if [ "$(current_mode)" = "agents" ]; then
+            preview_hidden=0
+        else
+            preview_hidden=1
+        fi
+        printf '%s\n' "$preview_hidden" > "$preview_file"
+        ;;
+esac
+if [ "$(current_mode)" = "tree" ]; then
+    preview_hidden=1
+    printf '1\n' > "$preview_file"
+fi
+
+if [ "$own_state_dir" -eq 1 ]; then
+    trap 'rm -rf "$state_dir"' EXIT
+fi
+
+printf -v switcher_q '%q' "$0"
+printf -v state_dir_q '%q' "$state_dir"
+
+tree_tab_bind="execute-silent(bash $switcher_q --state-dir $state_dir_q --toggle-expand {2} {1})+reload(bash $switcher_q --state-dir $state_dir_q --rows)"
+if [ -n "${TMUX_AGENT_SWITCHER_STATE_DIR:-}" ]; then
+    ctrl_f_bind="execute-silent(bash $switcher_q --state-dir $state_dir_q --request-relaunch toggle-mode)+abort"
+    if [ "$(current_mode)" = "agents" ]; then
+        tab_bind="execute-silent(bash $switcher_q --state-dir $state_dir_q --request-relaunch toggle-preview)+abort"
+    else
+        tab_bind="$tree_tab_bind"
+    fi
+else
+    ctrl_f_bind="execute-silent(bash $switcher_q --state-dir $state_dir_q --toggle-mode)+reload(bash $switcher_q --state-dir $state_dir_q --rows)+toggle-preview"
+    tab_bind="$tree_tab_bind"
+fi
+
+preview_window="right,65%,border-left,wrap"
+if [ "$preview_hidden" = "1" ]; then
+    preview_window="$preview_window,hidden"
+fi
+
+selected=$(emit_rows_for_mode | fzf \
     --ansi \
     --delimiter=$'\t' \
     --with-nth=3.. \
     --no-sort \
-    --no-preview \
+    --preview='tmux capture-pane -p -e -S -120 -t {2} 2>/dev/null' \
+    --preview-window="$preview_window" \
     --prompt="  " \
-    --header=$'\033[90mctrl-j/k scroll  tab expand/collapse  ctrl-c interrupt  ctrl-x close  ctrl-p park  ctrl-w wait  ctrl-r reset\033[0m' \
+    --header=$'\033[90mctrl-f mode  ctrl-j/k scroll  tab expand/preview  ctrl-c interrupt  ctrl-x close  ctrl-p park  ctrl-w wait  ctrl-r reset\033[0m' \
     --header-first \
     --bind="ctrl-j:down,ctrl-k:up" \
-    --bind="tab:execute-silent(bash '$0' --state-dir '$state_dir' --toggle-expand {2} {1})+reload(bash '$0' --state-dir '$state_dir' --rows)" \
+    --bind="tab:$tab_bind" \
+    --bind="ctrl-f:$ctrl_f_bind" \
     --bind="ctrl-p:execute-silent(bash '$SCRIPT_DIR/park-target.sh' {2} {1})+reload(bash '$0' --state-dir '$state_dir' --rows)" \
     --bind="ctrl-w:execute-silent(bash '$SCRIPT_DIR/wait-target.sh' {2} {1})+abort" \
     --bind="ctrl-r:reload(bash '$0' --state-dir '$state_dir' --reset-rows)" \

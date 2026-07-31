@@ -408,17 +408,27 @@ the older one.
 
 Inside the popup switcher:
 
+- `Ctrl-F` toggles between **Tree** and **Agents** views
+- **Tree** is the default hierarchical session/window/pane view and includes the persistent `RECENTLY READY` inbox
+- **Agents** is a flat list of panes with a non-empty `.agent` marker; it excludes the sidebar pane and shows tracked panes even when their status is idle or unknown
+- Agents are ordered by `waiting-approval`/`ask`, `done`, `tool-running`, `working`, `wait`, `parked`, then other/idle status, preserving tmux pane order within each group
+- Agents does not duplicate inbox event rows or consume unread records; selecting its live pane row still marks that pane's events read
 - Unread completed panes are shown first under `RECENTLY READY`
 - `Enter` on a recently-ready row jumps to that pane and marks it read
 - `Enter` switches to the selected session, window, or pane
-- `Tab` on a session expands or collapses all child windows and panes; `Tab` on a window toggles that window only
+- In Tree, `Tab` on a session expands or collapses all child windows and panes; `Tab` on a window toggles that window only
+- In popup Agents, `Tab` shows or hides the pane preview; the visible preview uses a larger `75% x 60%` popup, while Tree and hidden-preview mode keep the compact `60 x 14` popup
 - `Ctrl-C` sends a confirmed soft interrupt (`C-c`) to the selected pane, window, or session
 - `Ctrl-X` closes the selected pane immediately
 - `Ctrl-X` on a window closes that window and all child panes after confirmation
 - `Ctrl-X` on a session closes that session and all child windows and panes after confirmation
 - `Ctrl-P` parks or unparks the selected session, window, or pane
 - `Ctrl-W` opens wait mode for the selected target, or cancels an existing wait
-- `Ctrl-R` resets tracked state
+- `Ctrl-R` resets tracked state and reloads the current view without changing its mode
+
+With `@agent-status-display-method "window"`, the switcher stays in a tmux
+window instead of nesting popups. `Ctrl-F` reloads the selected mode in place;
+Tree-style Tab remains a safe expand/no-op reload in this fallback.
 
 Inside the sidebar:
 
@@ -445,6 +455,7 @@ set -g @agent-park-key "off"
 
 set -g @agent-switcher-style "popup"       # popup | sidebar | both
 set -g @agent-status-display-method "popup" # popup | window
+set -g @agent-switcher-default-mode "tree"  # tree | agents
 set -g @agent-sidebar-width "42"
 set -g @agent-auto-sidebar "off"           # off | on
 set -g @agent-status-line-enabled "on"      # on | off

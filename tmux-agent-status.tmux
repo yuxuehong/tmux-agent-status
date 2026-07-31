@@ -19,6 +19,13 @@ park_key=$(tmux show-option -gqv "@agent-park-key")
 [ -z "$wait_key" ] && wait_key="$default_wait_key"
 [ -z "$park_key" ] && park_key="$default_park_key"
 
+# Default switcher view: hierarchical Tree or flat Agents.
+switcher_default_mode=$(tmux show-option -gqv "@agent-switcher-default-mode")
+case "$switcher_default_mode" in
+    tree|agents) ;;
+    *) switcher_default_mode="tree" ;;
+esac
+
 # Switcher style: "popup" (fzf only), "sidebar" (sidebar only), or "both" (default)
 switcher_style=$(tmux show-option -gqv "@agent-switcher-style")
 [ -z "$switcher_style" ] && switcher_style="popup"
@@ -201,12 +208,18 @@ register_codex_resurrect_hooks() {
 # Helper to bind the fzf switcher using the configured display method
 bind_fzf_switcher() {
     local key="$1"
+    local launch=""
+
     case "$display_method" in
         "window")
-            tmux bind-key "$key" new-window -n "agent-status" "$CURRENT_DIR/scripts/hook-based-switcher.sh"
+            printf -v launch 'env TMUX_AGENT_SWITCHER_MODE=%q %q' \
+                "$switcher_default_mode" "$CURRENT_DIR/scripts/hook-based-switcher.sh"
+            tmux bind-key "$key" new-window -n "agent-status" "$launch"
             ;;
         "popup"|*)
-            tmux bind-key "$key" display-popup -E -w 60 -h 14 -T " Switch Pane " -S fg=colour250 -s fg=colour250 "$CURRENT_DIR/scripts/hook-based-switcher.sh"
+            printf -v launch 'env TMUX_AGENT_SWITCHER_MODE=%q %q' \
+                "$switcher_default_mode" "$CURRENT_DIR/scripts/switcher-popup-loop.sh"
+            tmux bind-key "$key" run-shell -b "$launch"
             ;;
     esac
 }
