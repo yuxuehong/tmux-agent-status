@@ -13,6 +13,7 @@ FAKE_BIN="$TMP_DIR/bin"
 TEST_TMP="$TMP_DIR/tmp"
 TMUX_LOG="$TMP_DIR/tmux.log"
 FZF_LOG="$TMP_DIR/fzf.log"
+PREVIEW_LOG="$TMP_DIR/preview.log"
 STATE_LOG="$TMP_DIR/state.log"
 MKTEMP_LOG="$TMP_DIR/mktemp.log"
 FZF_COUNT_FILE="$TMP_DIR/fzf.count"
@@ -53,6 +54,18 @@ case "${1:-}" in
         fi
         exit 0
         ;;
+    capture-pane)
+        target=""
+        while [ $# -gt 0 ]; do
+            if [ "$1" = "-t" ] && [ $# -ge 2 ]; then
+                target="$2"
+                break
+            fi
+            shift
+        done
+        printf 'capture-pane|%s\n' "$target" >> "$PREVIEW_LOG"
+        exit 0
+        ;;
     show-option|display-message|switch-client|select-window|select-pane|run-shell|confirm-before)
         exit 0
         ;;
@@ -73,10 +86,21 @@ if [ -f "$FZF_COUNT_FILE" ]; then
 fi
 printf '%s\n' "$call" > "$FZF_COUNT_FILE"
 
+preview_command=""
 for arg in "$@"; do
     printf 'FZF|%s|%s\n' "$call" "$arg" >> "$FZF_LOG"
+    case "$arg" in
+        --preview=*) preview_command="${arg#--preview=}" ;;
+    esac
 done
-cat >/dev/null
+fzf_input=$(cat)
+
+if [ "${FAKE_FZF_EXEC_PREVIEW:-0}" = "1" ]; then
+    raw_target=$(printf '%s\n' "$fzf_input" | awk -F '\t' '$1 == "P" { print $2; exit }')
+    printf 'raw-target|%s\n' "$raw_target" >> "$PREVIEW_LOG"
+    preview_command="${preview_command/\{2\}/$raw_target}"
+    /bin/bash -c "$preview_command" || true
+fi
 
 state_dir="${TMUX_AGENT_SWITCHER_STATE_DIR:-}"
 if [ -n "$state_dir" ]; then
@@ -116,6 +140,7 @@ chmod +x "$FAKE_BIN/ps"
 reset_logs() {
     : > "$TMUX_LOG"
     : > "$FZF_LOG"
+    : > "$PREVIEW_LOG"
     : > "$STATE_LOG"
     : > "$MKTEMP_LOG"
     rm -f "$FZF_COUNT_FILE"
@@ -130,11 +155,13 @@ run_wrapper() {
     TMPDIR="$TEST_TMP" \
     TMUX_LOG="$TMUX_LOG" \
     FZF_LOG="$FZF_LOG" \
+    PREVIEW_LOG="$PREVIEW_LOG" \
     STATE_LOG="$STATE_LOG" \
     MKTEMP_LOG="$MKTEMP_LOG" \
     FZF_COUNT_FILE="$FZF_COUNT_FILE" \
     TEST_INNER="$INNER" \
     FAKE_FZF_ACTION="$action" \
+    FAKE_FZF_EXEC_PREVIEW="${FAKE_FZF_EXEC_PREVIEW:-0}" \
     TMUX_AGENT_SWITCHER_MODE="$mode" \
         /bin/bash "$WRAPPER"
 }
@@ -211,10 +238,11 @@ assert_single_state_dir_cleaned 1
 
 # Default Agents: larger popup with visible literal-target preview.
 reset_logs
-run_wrapper agents
+FAKE_FZF_EXEC_PREVIEW=1 run_wrapper agents
 assert_contains 'display-popup|-E|-w|75%|-h|60%|' "$TMUX_LOG" "Agents preview should use the expanded popup"
 assert_contains '|agents|0' "$STATE_LOG" "Agents should initialize visible preview state"
-assert_contains '--preview=tmux capture-pane -p -e -S -120 -t {2} 2>/dev/null' "$FZF_LOG" "Agents preview should capture literal field-two target"
+assert_contains 'raw-target|repo:%1' "$PREVIEW_LOG" "Agents rows should retain session:pane in raw field two"
+assert_contains 'capture-pane|%1' "$PREVIEW_LOG" "Agents preview should pass only the pane id to tmux capture-pane"
 assert_contains '--preview-window=right,65%,border-left,wrap' "$FZF_LOG" "Agents preview should be visible"
 assert_not_contains '--preview-window=right,65%,border-left,wrap,hidden' "$FZF_LOG" "Agents preview must not start hidden"
 assert_contains '--request-relaunch toggle-preview)+abort' "$FZF_LOG" "Agents Tab should request preview relaunch"

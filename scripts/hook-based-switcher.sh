@@ -734,7 +734,7 @@ selected=$(emit_rows_for_mode | fzf \
     --delimiter=$'\t' \
     --with-nth=3.. \
     --no-sort \
-    --preview='tmux capture-pane -p -e -S -120 -t {2} 2>/dev/null' \
+    --preview='target={2}; tmux capture-pane -p -e -S -120 -t "${target##*:}" 2>/dev/null' \
     --preview-window="$preview_window" \
     --prompt="  " \
     --header=$'\033[90mctrl-f mode  ctrl-j/k scroll  tab expand/preview  ctrl-c interrupt  ctrl-x close  ctrl-p park  ctrl-w wait  ctrl-r reset\033[0m' \
