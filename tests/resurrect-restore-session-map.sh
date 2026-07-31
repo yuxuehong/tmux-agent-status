@@ -198,14 +198,16 @@ set_panes \
     $'proj\x1f1\x1f3\x1f%10\x1f1000\x1f'"$REAL_APP_DIR"$'\x1fzsh\x1f1' \
     $'proj\x1f1\x1f4\x1f%11\x1f1100\x1f'"$WORK_ROOT"'/elsewhere\x1fzsh\x1f0' \
     $'proj\x1f1\x1f5\x1f%12\x1f1200\x1f'"$REAL_APP_DIR"$'\x1fpython\x1f0' \
-    $'proj\x1f1\x1f6\x1f%13\x1f1300\x1f'"$REAL_APP_DIR"$'\x1fbash\x1f0'
+    $'proj\x1f1\x1f6\x1f%13\x1f1300\x1f'"$REAL_APP_DIR"$'\x1fbash\x1f0' \
+    $'proj\x1f1\x1f7\x1f%14\x1f1400\x1f'"$REAL_APP_DIR"$'\x1fzsh\x1f0'
 set_ps \
     "  900     1 -zsh" \
     " 1000     1 -zsh" \
     " 1100     1 -zsh" \
     " 1200     1 python worker.py" \
     " 1300     1 -bash" \
-    " 1301  1300 /opt/homebrew/bin/codex --model gpt-5"
+    " 1301  1300 /opt/homebrew/bin/codex --model gpt-5" \
+    " 1400     1 -zsh"
 
 : > "$TMUX_LOG"
 : > "$PS_LOG"
@@ -227,6 +229,7 @@ assert_not_contains "send-keys -t %10 " "$TMUX_LOG" "dead panes must not receive
 assert_not_contains "send-keys -t %11 " "$TMUX_LOG" "cwd mismatches must not receive resume"
 assert_not_contains "send-keys -t %12 " "$TMUX_LOG" "non-shell panes must not receive resume"
 assert_not_contains "send-keys -t %13 " "$TMUX_LOG" "panes with live Codex descendants must not receive resume"
+assert_not_contains "send-keys -t %14 " "$TMUX_LOG" "invalid UUID records must not resume even when a matching live shell pane exists"
 
 if [ -e "$PRESTATE_FILE" ]; then
     echo "Assertion failed: post-restore should consume prestate after use" >&2

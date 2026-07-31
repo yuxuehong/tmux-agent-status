@@ -117,19 +117,19 @@ cat > "$META_DIR/zeta_%1.json" <<'EOF'
 {"session":"zeta","pane":"%1","session_id":"11111111-1111-1111-1111-111111111111","cwd":"/work/zeta","prompt_length":99}
 EOF
 cat > "$META_DIR/zeta_%2.json" <<'EOF'
-{"session_id":"aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa","cwd":"/work/zeta"}
+{"session":"zeta","pane":"%2","session_id":"aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa","cwd":"/work/zeta"}
 EOF
 cat > "$META_DIR/zeta_%3.json" <<'EOF'
-{"session_id":"33333333-3333-3333-3333-333333333333","cwd":"/work/zeta"}
+{"session":"zeta","pane":"%3","session_id":"33333333-3333-3333-3333-333333333333","cwd":"/work/zeta"}
 EOF
 cat > "$META_DIR/zeta_%4.json" <<'EOF'
 {"session_id":
 EOF
 cat > "$META_DIR/zeta_%5.json" <<'EOF'
-{"session_id":"not-a-uuid","cwd":"/work/zeta"}
+{"session":"zeta","pane":"%5","session_id":"not-a-uuid","cwd":"/work/zeta"}
 EOF
 cat > "$META_DIR/zeta_%6.json" <<'EOF'
-{"session_id":"66666666-6666-6666-6666-666666666666","cwd":"/work/zeta"}
+{"session":"zeta","pane":"%6","session_id":"66666666-6666-6666-6666-666666666666","cwd":"/work/zeta"}
 EOF
 cat > "$META_DIR/alpha_%7.json" <<'EOF'
 {"session":"alpha","pane":"%7","session_id":"22222222-2222-2222-2222-222222222222","cwd":"/work/alpha","turn_id":"turn-secret"}
