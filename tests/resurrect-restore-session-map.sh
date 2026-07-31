@@ -188,6 +188,8 @@ payload = (
     f"{record_type}\t{{\"cwd\":\"{linked_app_dir}\",\"pane_index\":\"11\",\"session\":\"proj\",\"session_id\":\"11111111-2222-3333-4444-555555555555\",\"window_index\":\"1\"}}\n"
     f"{record_type}\t{{\"cwd\":\"{linked_app_dir}\",\"pane_index\":\"12\",\"session\":\"proj\",\"session_id\":\"12121212-1212-1212-1212-121212121212\",\"window_index\":\"1\"}}\n"
     f"{record_type}\t{{\"cwd\":\"{linked_app_dir}\",\"pane_index\":\"13\",\"session\":\"proj\",\"session_id\":\"13131313-1313-1313-1313-131313131313\",\"window_index\":\"1\"}}\n"
+    f"{record_type}\t{{\"cwd\":\"{linked_app_dir}\",\"pane_index\":\"14\",\"session\":\"proj\",\"session_id\":\"14141414-1414-1414-1414-141414141414\",\"window_index\":\"x\"}}\n"
+    f"{record_type}\t{{\"cwd\":\"{linked_app_dir}\",\"pane_index\":\"x\",\"session\":\"proj\",\"session_id\":\"15151515-1515-1515-1515-151515151515\",\"window_index\":\"1\"}}\n"
 )
 Path(sys.argv[1]).write_text(payload, encoding="utf-8")
 PY

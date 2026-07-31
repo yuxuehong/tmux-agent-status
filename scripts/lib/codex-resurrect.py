@@ -21,6 +21,7 @@ PRESTATE_SCHEMA = 1
 PRESTATE_MAX_AGE_SECONDS = 300
 PRESTATE_FILENAME = ".tmux-agent-status-restore-v1.json"
 UUID_RE = re.compile(r"^[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$")
+ASCII_INDEX_RE = re.compile(r"^[0-9]+$")
 UNSAFE_EXPANSION_RE = re.compile(r"\$(?!HOME\b|HOSTNAME\b|\{HOME\}|\{HOSTNAME\})")
 PANE_SEPARATOR = "\x1f"
 LIST_PANES_FORMAT = (
@@ -388,6 +389,8 @@ def parse_snapshot_records(snapshot_path: Path) -> list[dict[str, str]]:
         session_id = payload.get("session_id")
         if not all(isinstance(value, str) for value in (session, window_index, pane_index, cwd, session_id)):
             continue
+        if not is_valid_tmux_index(window_index) or not is_valid_tmux_index(pane_index):
+            continue
         records.append(
             {
                 "session": session,
@@ -400,6 +403,10 @@ def parse_snapshot_records(snapshot_path: Path) -> list[dict[str, str]]:
     return records
 
 
+def is_valid_tmux_index(value: str) -> bool:
+    return ASCII_INDEX_RE.fullmatch(value) is not None
+
+
 def restore_targets(snapshot_path: Path) -> list[dict[str, str]]:
     grouped_records: dict[tuple[str, str, str], set[tuple[str, str]]] = {}
     for record in parse_snapshot_records(snapshot_path):
@@ -410,7 +417,10 @@ def restore_targets(snapshot_path: Path) -> list[dict[str, str]]:
         grouped_records.setdefault(target, set()).add((record["cwd"], session_id))
 
     resolved: list[dict[str, str]] = []
-    for target in sorted(grouped_records, key=lambda item: (item[0], int(item[1]), int(item[2]))):
+    for target in sorted(
+        grouped_records,
+        key=lambda item: (item[0], len(item[1]), item[1], len(item[2]), item[2]),
+    ):
         mappings = grouped_records[target]
         if len(mappings) != 1:
             continue
