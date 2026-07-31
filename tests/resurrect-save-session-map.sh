@@ -33,6 +33,9 @@ rows = [
     ("zeta", "3", "4", "%5", "500", "/work/zeta", "zsh", "0"),
     ("zeta", "3", "5", "%6", "600", "/work/zeta", "zsh", "1"),
     ("alpha", "1", "2", "%7", "700", "/work/alpha", "bash", "0"),
+    ("beta", "4", "0", "%8", "800", "/work/beta", "zsh", "0"),
+    ("theta", "5", "0", "%9", "900", "/work/theta", "zsh", "0"),
+    ("omega", "6", "0", "%10", "1000", "/work/omega", "zsh", "0"),
 ]
 for row in rows:
     print("\x1f".join(row))
@@ -69,6 +72,12 @@ cat <<'OUT'
   601   600 /opt/homebrew/bin/codex --model gpt-5
   700     1 -bash
   701   700 /Applications/Codex.app/Contents/MacOS/codex resume
+  800     1 -zsh
+  801   800 /opt/homebrew/bin/codex --model gpt-5
+  900     1 -zsh
+  901   900 /opt/homebrew/bin/codex --model gpt-5
+ 1000     1 -zsh
+ 1001  1000 /usr/bin/grep codex
 OUT
 EOF
 chmod +x "$FAKE_BIN/ps"
@@ -94,9 +103,18 @@ EOF
 cat > "$PANE_DIR/alpha_%7.agent" <<'EOF'
 codex
 EOF
+cat > "$PANE_DIR/beta_%8.agent" <<'EOF'
+codex
+EOF
+cat > "$PANE_DIR/theta_%9.agent" <<'EOF'
+codex
+EOF
+cat > "$PANE_DIR/omega_%10.agent" <<'EOF'
+codex
+EOF
 
 cat > "$META_DIR/zeta_%1.json" <<'EOF'
-{"session_id":"11111111-1111-1111-1111-111111111111","cwd":"/work/zeta","prompt_length":99}
+{"session":"zeta","pane":"%1","session_id":"11111111-1111-1111-1111-111111111111","cwd":"/work/zeta","prompt_length":99}
 EOF
 cat > "$META_DIR/zeta_%2.json" <<'EOF'
 {"session_id":"aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa","cwd":"/work/zeta"}
@@ -114,7 +132,16 @@ cat > "$META_DIR/zeta_%6.json" <<'EOF'
 {"session_id":"66666666-6666-6666-6666-666666666666","cwd":"/work/zeta"}
 EOF
 cat > "$META_DIR/alpha_%7.json" <<'EOF'
-{"session_id":"22222222-2222-2222-2222-222222222222","cwd":"/work/alpha","turn_id":"turn-secret"}
+{"session":"alpha","pane":"%7","session_id":"22222222-2222-2222-2222-222222222222","cwd":"/work/alpha","turn_id":"turn-secret"}
+EOF
+cat > "$META_DIR/beta_%8.json" <<'EOF'
+{"session":"wrong-session","pane":"%8","session_id":"88888888-8888-8888-8888-888888888888","cwd":"/work/beta"}
+EOF
+cat > "$META_DIR/theta_%9.json" <<'EOF'
+[]
+EOF
+cat > "$META_DIR/omega_%10.json" <<'EOF'
+{"session":"omega","pane":"%10","session_id":"aaaaaaaa-1111-2222-3333-bbbbbbbbbbbb","cwd":"/work/omega"}
 EOF
 
 python3 - "$SNAPSHOT_FILE" <<'PY'
@@ -154,7 +181,14 @@ if data != expected:
     raise SystemExit(f"unexpected snapshot bytes: {data!r}")
 PY
 
-if [ "$(stat -f '%Lp' "$SNAPSHOT_FILE")" != "640" ]; then
+if [ "$(python3 - "$SNAPSHOT_FILE" <<'PY'
+import os
+import stat
+import sys
+
+print(f"{stat.S_IMODE(os.stat(sys.argv[1]).st_mode):o}")
+PY
+)" != "640" ]; then
     echo "Assertion failed: save should preserve snapshot mode" >&2
     exit 1
 fi
@@ -179,6 +213,12 @@ fi
 
 if grep -Fq '99999999-9999-9999-9999-999999999999' "$SNAPSHOT_FILE"; then
     echo "Assertion failed: save should replace stale namespaced records" >&2
+    exit 1
+fi
+
+if grep -Eq '88888888-8888-8888-8888-888888888888|aaaaaaaa-1111-2222-3333-bbbbbbbbbbbb' "$SNAPSHOT_FILE"; then
+    echo "Assertion failed: save should reject mismatched metadata ownership and grep-codex false positives" >&2
+    cat "$SNAPSHOT_FILE" >&2
     exit 1
 fi
 

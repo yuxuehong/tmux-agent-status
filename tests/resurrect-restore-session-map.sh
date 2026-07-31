@@ -190,7 +190,7 @@ assert "timestamp" in prestate, prestate
 assert prestate["snapshot"]["fingerprint"]["size"] > 0, prestate
 PY
 
-assert_eq "show-option -gqv @resurrect-dir" "$(sed -n '1p' "$TMUX_LOG")" "pre-restore should read @resurrect-dir through tmux"
+assert_contains "show-option -gqv @resurrect-dir" "$TMUX_LOG" "pre-restore should read @resurrect-dir through tmux"
 
 set_panes \
     $'proj\x1f1\x1f0\x1f%9\x1f900\x1f'"$REAL_APP_DIR"$'\x1fzsh\x1f0' \
@@ -278,6 +278,97 @@ fi
 
 if [ -e "$PRESTATE_FILE" ]; then
     echo "Assertion failed: stale post-restore should still consume prestate" >&2
+    exit 1
+fi
+
+python3 - "$PRESTATE_FILE" "$SNAPSHOT_REAL" <<'PY'
+import json
+import time
+from pathlib import Path
+import sys
+
+snapshot = Path(sys.argv[2]).resolve()
+stat_result = snapshot.stat()
+payload = {
+    "schema": 1,
+    "timestamp": int(time.time()) + 600,
+    "pane_ids": ["%1", "%2"],
+    "snapshot": {
+        "real_path": str(snapshot),
+        "fingerprint": {
+            "device": stat_result.st_dev,
+            "inode": stat_result.st_ino,
+            "mtime_ns": stat_result.st_mtime_ns,
+            "size": stat_result.st_size,
+        },
+    },
+}
+Path(sys.argv[1]).write_text(json.dumps(payload), encoding="utf-8")
+PY
+
+set_panes \
+    $'proj\x1f1\x1f0\x1f%9\x1f900\x1f'"$REAL_APP_DIR"$'\x1fzsh\x1f0' \
+    $'proj\x1f1\x1f1\x1f%1\x1f100\x1f'"$REAL_APP_DIR"$'\x1fzsh\x1f0'
+set_ps \
+    "  900     1 -zsh"
+
+: > "$TMUX_LOG"
+run_hook post-restore
+if [ -s "$TMUX_LOG" ] && grep -Fq "send-keys" "$TMUX_LOG"; then
+    echo "Assertion failed: future prestate timestamps must not trigger resume" >&2
+    cat "$TMUX_LOG" >&2
+    exit 1
+fi
+
+if [ -e "$PRESTATE_FILE" ]; then
+    echo "Assertion failed: future timestamp post-restore should still consume prestate" >&2
+    exit 1
+fi
+
+python3 - "$PRESTATE_FILE" "$SNAPSHOT_REAL" <<'PY'
+import json
+import time
+from pathlib import Path
+import sys
+
+snapshot = Path(sys.argv[2]).resolve()
+stat_result = snapshot.stat()
+payload = {
+    "schema": 1,
+    "timestamp": int(time.time()),
+    "pane_ids": ["%1", "%2"],
+    "snapshot": {
+        "real_path": str(snapshot),
+        "fingerprint": {
+            "device": stat_result.st_dev,
+            "inode": stat_result.st_ino,
+            "mtime_ns": stat_result.st_mtime_ns,
+            "size": stat_result.st_size,
+        },
+    },
+}
+Path(sys.argv[1]).write_text(json.dumps(payload), encoding="utf-8")
+PY
+
+rm -f "$LAST_LINK"
+: > "$TMUX_LOG"
+run_hook post-restore
+if [ -s "$TMUX_LOG" ] && grep -Fq "send-keys" "$TMUX_LOG"; then
+    echo "Assertion failed: missing last snapshot must not send resume commands" >&2
+    cat "$TMUX_LOG" >&2
+    exit 1
+fi
+
+if [ -e "$PRESTATE_FILE" ]; then
+    echo "Assertion failed: missing last snapshot should still consume prestate" >&2
+    exit 1
+fi
+
+: > "$TMUX_LOG"
+run_hook post-restore
+if [ -s "$TMUX_LOG" ] && grep -Fq "send-keys" "$TMUX_LOG"; then
+    echo "Assertion failed: post-restore after missing last should not replay anything" >&2
+    cat "$TMUX_LOG" >&2
     exit 1
 fi
 

@@ -20,7 +20,6 @@ PRESTATE_SCHEMA = 1
 PRESTATE_MAX_AGE_SECONDS = 300
 PRESTATE_FILENAME = ".tmux-agent-status-restore-v1.json"
 UUID_RE = re.compile(r"^[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$")
-CODEX_RE = re.compile(r"(?:^|[\s/])codex(?:\s|$)")
 UNSAFE_EXPANSION_RE = re.compile(r"\$(?!HOME\b|HOSTNAME\b|\{HOME\}|\{HOSTNAME\})")
 PANE_SEPARATOR = "\x1f"
 LIST_PANES_FORMAT = (
@@ -129,6 +128,17 @@ def parse_process_tree(raw: str) -> tuple[dict[int, list[int]], dict[int, str]]:
     return children, commands
 
 
+def command_basename(args: str) -> str:
+    stripped = args.strip()
+    if not stripped:
+        return ""
+    return Path(stripped.split(None, 1)[0]).name
+
+
+def is_codex_command(args: str) -> bool:
+    return command_basename(args) == "codex"
+
+
 def has_codex_descendant(root_pid: int, children: dict[int, list[int]], commands: dict[int, str]) -> bool:
     stack = list(children.get(root_pid, ()))
     seen: set[int] = set()
@@ -137,7 +147,7 @@ def has_codex_descendant(root_pid: int, children: dict[int, list[int]], commands
         if pid in seen:
             continue
         seen.add(pid)
-        if CODEX_RE.search(commands.get(pid, "")):
+        if is_codex_command(commands.get(pid, "")):
             return True
         stack.extend(children.get(pid, ()))
     return False
@@ -168,6 +178,10 @@ def load_session_id(status_dir: Path, session: str, pane_id: str) -> str | None:
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
+        return None
+    if not isinstance(payload, dict):
+        return None
+    if payload.get("session") != session or payload.get("pane") != pane_id:
         return None
     session_id = payload.get("session_id")
     if not isinstance(session_id, str) or not UUID_RE.fullmatch(session_id):
@@ -251,10 +265,10 @@ def fingerprint_for_path(path: Path) -> dict[str, int]:
     }
 
 
-def resolve_snapshot_path(snapshot_arg: str | None = None) -> Path:
+def resolve_snapshot_path(resurrect_dir: Path, snapshot_arg: str | None = None) -> Path:
     if snapshot_arg:
         return Path(snapshot_arg).expanduser().resolve(strict=True)
-    snapshot_link = resolve_resurrect_dir() / "last"
+    snapshot_link = resurrect_dir / "last"
     return snapshot_link.resolve(strict=True)
 
 
@@ -312,10 +326,11 @@ def prestate_path(resurrect_dir: Path) -> Path:
     return resurrect_dir / PRESTATE_FILENAME
 
 
-def save_pre_restore_state(snapshot_path: Path) -> None:
+def save_pre_restore_state(snapshot_arg: str | None = None) -> None:
     panes = list_all_panes()
     resurrect_dir = resolve_resurrect_dir()
     resurrect_dir.mkdir(parents=True, exist_ok=True)
+    snapshot_path = resolve_snapshot_path(resurrect_dir, snapshot_arg)
     payload = {
         "schema": PRESTATE_SCHEMA,
         "timestamp": int(time.time()),
@@ -379,18 +394,20 @@ def load_prestate(path: Path) -> dict[str, object]:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-def post_restore(snapshot_path: Path) -> None:
+def post_restore(snapshot_arg: str | None = None) -> None:
     resurrect_dir = resolve_resurrect_dir()
     state_path = prestate_path(resurrect_dir)
     if not state_path.exists():
         return
 
     try:
+        snapshot_path = resolve_snapshot_path(resurrect_dir, snapshot_arg)
         prestate = load_prestate(state_path)
         if prestate.get("schema") != PRESTATE_SCHEMA:
             return
         timestamp = prestate.get("timestamp")
-        if not isinstance(timestamp, int) or time.time() - timestamp > PRESTATE_MAX_AGE_SECONDS:
+        age_seconds = time.time() - timestamp if isinstance(timestamp, int) else None
+        if age_seconds is None or age_seconds < 0 or age_seconds > PRESTATE_MAX_AGE_SECONDS:
             return
 
         snapshot_info = prestate.get("snapshot")
@@ -458,11 +475,11 @@ def main(argv: list[str]) -> int:
         return 0
     if mode == "pre-restore":
         snapshot_arg = argv[2] if len(argv) > 2 else None
-        save_pre_restore_state(resolve_snapshot_path(snapshot_arg))
+        save_pre_restore_state(snapshot_arg)
         return 0
     if mode == "post-restore":
         snapshot_arg = argv[2] if len(argv) > 2 else None
-        post_restore(resolve_snapshot_path(snapshot_arg))
+        post_restore(snapshot_arg)
         return 0
     raise ValueError(f"unsupported mode: {mode}")
 
