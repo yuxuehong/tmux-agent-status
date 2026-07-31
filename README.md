@@ -206,6 +206,137 @@ Pane metadata is written to `~/.cache/tmux-agent-status/meta/*.json` with non-se
 
 For repo-local tracking while working on this plugin, put the same hook shape in `<repo>/.codex/hooks.json`. Codex loads project-local hooks once the project `.codex/` layer is trusted.
 
+## Restore Codex Sessions with tmux-resurrect
+
+Codex conversation restore is an optional integration with
+[tmux-resurrect](https://github.com/tmux-plugins/tmux-resurrect). It requires
+Python 3 and is `off` by default. Install and load tmux-resurrect, then add this
+setting before TPM loads the plugins:
+
+```tmux
+set -g @plugin 'tmux-plugins/tmux-resurrect'
+set -g @agent-codex-session-restore 'on'
+```
+
+Reload the tmux configuration, then use tmux-resurrect normally. Its default
+keys are `prefix + Ctrl-s` to save and `prefix + Ctrl-r` to restore. Saving a
+snapshot does not itself arrange a later restore: after restarting tmux, you
+must still invoke tmux-resurrect restore. You can configure tmux-continuum
+separately if you want automatic saves or restores; enabling this option does
+not enable continuum.
+
+At save time, the plugin adds a `tmux_agent_status_v1` mapping only for panes
+that have all of the following:
+
+- a hook-written `.agent` marker exactly equal to `codex`
+- metadata whose `session` and `pane` owners match the live pane and whose
+  `session_id` is a valid UUID
+- a live Codex process below the pane shell in the process tree
+
+The snapshot stores stable session/window/pane coordinates, cwd, and the Codex
+session UUID. It does not store a prompt or shell command. Restore therefore
+requires the same machine's local Codex session store to still contain that
+UUID; copying only the tmux-resurrect snapshot to another machine is not
+enough.
+
+Resume is intentionally fail-closed. A pane is skipped unless there is fresh
+pre-restore state for the exact same snapshot, the pane was newly created by
+that restore and still matches the saved stable coordinates and canonical cwd,
+the pane is alive at a supported shell, and it has no existing Codex descendant.
+Invalid or conflicting snapshot records and UUIDs are also skipped. The final
+`codex resume <UUID>` text is passed to `tmux send-keys` as a literal argument;
+snapshot values are not evaluated as shell code.
+
+Do not add `codex` to `@resurrect-processes` while using this integration.
+tmux-resurrect could otherwise start an ordinary Codex process first, causing
+the exact-session resume to take the safety path and skip a pane that already
+has a Codex descendant.
+
+This feature restores Codex conversations only. It does not replay wait or
+park timers/modes, and it does not recreate the persistent done inbox from the
+snapshot. Those states continue to be managed by the live plugin files and
+hooks.
+
+### Hook-slot conflicts and manual chaining
+
+The integration owns these three tmux-resurrect option slots:
+
+- `@resurrect-hook-post-save-layout`
+- `@resurrect-hook-pre-restore-all`
+- `@resurrect-hook-post-restore-all`
+
+If all three are empty, the plugin sets all three. If all three already equal
+its commands, reload is a no-op. For every other combination—including one
+occupied slot or a partial previous registration—the plugin displays one
+conflict message and changes none of them. It never appends text to an existing
+hook. If tmux rejects a write during an otherwise empty-slot registration, the
+plugin removes the hook values it just installed and reports one registration
+failure.
+
+With `/absolute/path/to/tmux-agent-status` replaced by the actual plugin path,
+the three handler command strings are:
+
+```bash
+"/absolute/path/to/tmux-agent-status/scripts/codex-resurrect.sh" save
+"/absolute/path/to/tmux-agent-status/scripts/codex-resurrect.sh" pre-restore
+"/absolute/path/to/tmux-agent-status/scripts/codex-resurrect.sh" post-restore
+```
+
+Do not suffix these command strings with `|| true`. tmux-resurrect appends the
+snapshot path to the end of the complete post-save hook command. The handler
+wrapper already logs failures and returns zero in hook modes so optional Codex
+metadata cannot break tmux-resurrect.
+
+To keep existing hook logic, use one wrapper script that accepts the hook mode
+and every argument tmux-resurrect appends, then runs the existing logic and the
+Codex handler in sequence. For example:
+
+```bash
+#!/usr/bin/env bash
+set -u
+
+mode="${1:?missing hook mode}"
+shift
+codex_handler="/absolute/path/to/tmux-agent-status/scripts/codex-resurrect.sh"
+
+case "$mode" in
+    post-save-layout)
+        /absolute/path/to/existing-post-save "$@"
+        "$codex_handler" save "$@"
+        ;;
+    pre-restore-all)
+        /absolute/path/to/existing-pre-restore "$@"
+        "$codex_handler" pre-restore "$@"
+        ;;
+    post-restore-all)
+        /absolute/path/to/existing-post-restore "$@"
+        "$codex_handler" post-restore "$@"
+        ;;
+esac
+```
+
+Replace each `existing-*` line with the previous hook's logic, or remove it if
+that slot had none. The `"$@"` forwarding in the save branch is essential: it
+passes the snapshot path to both the old handler and `codex-resurrect.sh save`.
+Point all three options at the same executable wrapper:
+
+```tmux
+set -g @resurrect-hook-post-save-layout '"/absolute/path/to/resurrect-chain.sh" post-save-layout'
+set -g @resurrect-hook-pre-restore-all '"/absolute/path/to/resurrect-chain.sh" pre-restore-all'
+set -g @resurrect-hook-post-restore-all '"/absolute/path/to/resurrect-chain.sh" post-restore-all'
+```
+
+When you configure this wrapper manually, leave
+`@agent-codex-session-restore` off (or omit it). The wrapper invokes the Codex
+handlers directly and leaving automatic registration off avoids a conflict
+message on each plugin reload.
+
+For diagnostics, inspect the registered strings with `tmux show-option -gqv`
+for each option above and look for `tmux_agent_status_v1` lines in the current
+tmux-resurrect `last` snapshot. You can also run a handler command manually;
+Python, tmux, process-scan, snapshot, or metadata errors are printed concisely
+to stderr even though supported hook modes deliberately return success.
+
 ## Custom Agent Integration
 
 Integrate any AI coding tool with either of these approaches:

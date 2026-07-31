@@ -2,8 +2,8 @@
 
 # Codex hook for tmux-agent-status.
 # Hook events are passed as the first argument by the configured Codex command
-# hook. The JSON payload is read from stdin and ignored here because
-# tmux-agent-status only needs the event name to update session state.
+# hook. The JSON payload is captured once so allowlisted, non-sensitive metadata
+# can be extracted; raw prompts and shell commands are not persisted.
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 

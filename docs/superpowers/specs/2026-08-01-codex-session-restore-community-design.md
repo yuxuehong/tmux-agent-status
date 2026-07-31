@@ -88,10 +88,11 @@ Automatic resume is skipped when any safety condition fails:
 
 Commands are passed to `tmux send-keys` as literal arguments. Snapshot values
 are never evaluated as shell syntax. Snapshot and pre-state writes use a
-temporary file plus atomic rename. Hook registration ends the optional command
-with `|| true`, so metadata problems cannot make tmux-resurrect save or restore
-fail. Duplicate session/pane pairs are de-duplicated, and an already-running
-Codex process is never started a second time.
+temporary file plus atomic rename. Hook registration does not append `|| true`;
+the hook-mode wrapper logs failures and returns zero because tmux-resurrect
+appends the snapshot argument to the whole post-save command. Duplicate
+session/pane pairs are de-duplicated, and an already-running Codex process is
+never started a second time.
 
 ## Selective Community Port
 

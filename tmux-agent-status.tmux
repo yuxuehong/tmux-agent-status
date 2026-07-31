@@ -61,6 +61,59 @@ key_enabled() {
     [ -n "$1" ] && [ "$1" != "off" ] && [ "$1" != "none" ] && [ "$1" != "disabled" ]
 }
 
+register_codex_resurrect_hooks() {
+    local restore_enabled=""
+    restore_enabled=$(tmux show-option -gqv "@agent-codex-session-restore")
+    case "$restore_enabled" in
+        on|true) ;;
+        *) return 0 ;;
+    esac
+
+    local handler_path_q=""
+    local expected_post_save=""
+    local expected_pre_restore=""
+    local expected_post_restore=""
+    printf -v handler_path_q '%q' "$CURRENT_DIR/scripts/codex-resurrect.sh"
+    expected_post_save="$handler_path_q save"
+    expected_pre_restore="$handler_path_q pre-restore"
+    expected_post_restore="$handler_path_q post-restore"
+
+    local current_post_save=""
+    local current_pre_restore=""
+    local current_post_restore=""
+    current_post_save=$(tmux show-option -gqv "@resurrect-hook-post-save-layout")
+    current_pre_restore=$(tmux show-option -gqv "@resurrect-hook-pre-restore-all")
+    current_post_restore=$(tmux show-option -gqv "@resurrect-hook-post-restore-all")
+
+    if [ -z "$current_post_save" ] && [ -z "$current_pre_restore" ] && [ -z "$current_post_restore" ]; then
+        if tmux set-option -g "@resurrect-hook-post-save-layout" "$expected_post_save" && \
+           tmux set-option -g "@resurrect-hook-pre-restore-all" "$expected_pre_restore" && \
+           tmux set-option -g "@resurrect-hook-post-restore-all" "$expected_post_restore"; then
+            return 0
+        fi
+
+        current_post_save=$(tmux show-option -gqv "@resurrect-hook-post-save-layout")
+        current_pre_restore=$(tmux show-option -gqv "@resurrect-hook-pre-restore-all")
+        current_post_restore=$(tmux show-option -gqv "@resurrect-hook-post-restore-all")
+        if [ "$current_post_save" = "$expected_post_save" ]; then
+            tmux set-option -gu "@resurrect-hook-post-save-layout"
+        fi
+        if [ "$current_pre_restore" = "$expected_pre_restore" ]; then
+            tmux set-option -gu "@resurrect-hook-pre-restore-all"
+        fi
+        if [ "$current_post_restore" = "$expected_post_restore" ]; then
+            tmux set-option -gu "@resurrect-hook-post-restore-all"
+        fi
+        tmux display-message "tmux-agent-status: Codex restore hook registration failed; changes rolled back"
+    elif [ "$current_post_save" = "$expected_post_save" ] && \
+         [ "$current_pre_restore" = "$expected_pre_restore" ] && \
+         [ "$current_post_restore" = "$expected_post_restore" ]; then
+        return 0
+    else
+        tmux display-message "tmux-agent-status: Codex restore hook conflict; registration skipped"
+    fi
+}
+
 # Helper to bind the fzf switcher using the configured display method
 bind_fzf_switcher() {
     local key="$1"
@@ -95,6 +148,8 @@ key_enabled "$wait_key" && tmux bind-key "$wait_key" run-shell "$CURRENT_DIR/scr
 
 # Set up keybinding to park a session for later
 key_enabled "$park_key" && tmux bind-key "$park_key" run-shell "$CURRENT_DIR/scripts/park-session.sh"
+
+register_codex_resurrect_hooks
 
 # Detect iTerm2 Control Mode (tmux -CC) and skip status polling / daemons
 # to avoid interfering with the control protocol. Keybindings above are fine.
