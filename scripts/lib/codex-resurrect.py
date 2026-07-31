@@ -24,6 +24,7 @@ UUID_RE = re.compile(r"^[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$")
 ASCII_INDEX_RE = re.compile(r"^[0-9]+$")
 UNSAFE_EXPANSION_RE = re.compile(r"\$(?!HOME\b|HOSTNAME\b|\{HOME\}|\{HOSTNAME\})")
 PANE_SEPARATOR = "\x1f"
+TMUX_ESCAPED_PANE_SEPARATOR = r"\037"
 LIST_PANES_FORMAT = (
     "#{session_name}\x1f#{window_index}\x1f#{pane_index}\x1f#{pane_id}\x1f"
     "#{pane_pid}\x1f#{pane_current_path}\x1f#{pane_current_command}\x1f#{pane_dead}"
@@ -85,6 +86,8 @@ def parse_panes(raw: str) -> list[PaneRecord]:
         if not line:
             continue
         fields = line.split(PANE_SEPARATOR)
+        if len(fields) != 8:
+            fields = line.split(TMUX_ESCAPED_PANE_SEPARATOR)
         if len(fields) != 8:
             continue
         try:

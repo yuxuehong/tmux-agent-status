@@ -38,9 +38,10 @@ rows = [
     ("omega", "6", "0", "%10", "1000", "/work/omega", "zsh", "0"),
     ("iota", "7", "0", "%11", "1100", "/work/iota", "zsh", "0"),
     ("kappa", "8", "0", "%12", "1200", "/work/kappa", "zsh", "0"),
+    ("gamma", "9", "0", "%13", "1300", "/work/gamma", "zsh", "0", "extra"),
 ]
 for row in rows:
-    print("\x1f".join(row))
+    print(r"\037".join(row))
 PY
     exit 0
 fi
@@ -84,6 +85,8 @@ cat <<'OUT'
  1101  1100 /opt/homebrew/bin/codex --model gpt-5
  1200     1 -zsh
  1201  1200 /opt/homebrew/bin/codex --model gpt-5
+ 1300     1 -zsh
+ 1301  1300 /opt/homebrew/bin/codex --model gpt-5
 OUT
 EOF
 chmod +x "$FAKE_BIN/ps"
@@ -127,6 +130,9 @@ PY
 cat > "$PANE_DIR/kappa_%12.agent" <<'EOF'
 codex
 EOF
+cat > "$PANE_DIR/gamma_%13.agent" <<'EOF'
+codex
+EOF
 
 cat > "$META_DIR/zeta_%1.json" <<'EOF'
 {"session":"zeta","pane":"%1","session_id":"11111111-1111-1111-1111-111111111111","cwd":"/work/zeta","prompt_length":99}
@@ -167,6 +173,9 @@ import sys
 
 Path(sys.argv[1]).write_bytes(b"\xff\xfe")
 PY
+cat > "$META_DIR/gamma_%13.json" <<'EOF'
+{"session":"gamma","pane":"%13","session_id":"13131313-1313-1313-1313-131313131313","cwd":"/work/gamma"}
+EOF
 
 python3 - "$SNAPSHOT_FILE" <<'PY'
 from pathlib import Path
@@ -183,6 +192,18 @@ Path(sys.argv[1]).write_bytes(payload)
 PY
 chmod 640 "$SNAPSHOT_FILE"
 
+python3 - "$REPO_DIR/scripts/lib/codex-resurrect.py" <<'PY'
+import runpy
+import sys
+
+parse_panes = runpy.run_path(sys.argv[1])["parse_panes"]
+cwd = r"/work/literal\037path"
+raw = "\x1f".join(("legacy", "10", "0", "%14", "1400", cwd, "zsh", "0"))
+panes = parse_panes(raw)
+if len(panes) != 1 or panes[0].cwd != cwd:
+    raise SystemExit(f"actual-0x1f compatibility failed: {panes!r}")
+PY
+
 PATH="$FAKE_BIN:$PATH" \
 HOME="$TEST_HOME" \
 TMUX_LOG="$TMUX_LOG" \
@@ -194,6 +215,12 @@ from pathlib import Path
 import sys
 
 data = Path(sys.argv[1]).read_bytes()
+record_count = sum(
+    line.startswith(b"tmux_agent_status_v1\t")
+    for line in data.splitlines()
+)
+if record_count != 2:
+    raise SystemExit(f"unexpected record_count={record_count}: {data!r}")
 expected = (
     b"pane\t%1\talpha\n"
     b"window\t1\tmain\n"
