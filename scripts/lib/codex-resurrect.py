@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import json
 import os
 import re
@@ -169,7 +170,7 @@ def load_agent_marker(status_dir: Path, session: str, pane_id: str) -> str:
     path = status_dir / "panes" / f"{session}_{pane_id}.agent"
     try:
         return path.read_text(encoding="utf-8").strip()
-    except OSError:
+    except (OSError, UnicodeError):
         return ""
 
 
@@ -177,7 +178,7 @@ def load_session_id(status_dir: Path, session: str, pane_id: str) -> str | None:
     path = status_dir / "meta" / f"{session}_{pane_id}.json"
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+    except (OSError, UnicodeError, json.JSONDecodeError):
         return None
     if not isinstance(payload, dict):
         return None
@@ -207,12 +208,33 @@ def atomic_write(path: Path, data: bytes, mode: int) -> None:
             fh.flush()
             os.fsync(fh.fileno())
         os.replace(tmp_name, path)
+        fsync_directory(path.parent)
     except Exception:
         try:
             os.unlink(tmp_name)
         except FileNotFoundError:
             pass
         raise
+
+
+def fsync_directory(directory: Path) -> None:
+    unsupported_errnos = {
+        errno.EBADF,
+        errno.EINVAL,
+        getattr(errno, "ENOTSUP", errno.EINVAL),
+        getattr(errno, "EOPNOTSUPP", errno.EINVAL),
+    }
+    flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0)
+    dir_fd: int | None = None
+    try:
+        dir_fd = os.open(directory, flags)
+        os.fsync(dir_fd)
+    except OSError as exc:
+        if exc.errno not in unsupported_errnos:
+            raise
+    finally:
+        if dir_fd is not None:
+            os.close(dir_fd)
 
 
 def safe_expand_resurrect_dir(raw_value: str) -> Path | None:
@@ -378,6 +400,33 @@ def parse_snapshot_records(snapshot_path: Path) -> list[dict[str, str]]:
     return records
 
 
+def restore_targets(snapshot_path: Path) -> list[dict[str, str]]:
+    grouped_records: dict[tuple[str, str, str], set[tuple[str, str]]] = {}
+    for record in parse_snapshot_records(snapshot_path):
+        session_id = record["session_id"]
+        if not UUID_RE.fullmatch(session_id):
+            continue
+        target = (record["session"], record["window_index"], record["pane_index"])
+        grouped_records.setdefault(target, set()).add((record["cwd"], session_id))
+
+    resolved: list[dict[str, str]] = []
+    for target in sorted(grouped_records, key=lambda item: (item[0], int(item[1]), int(item[2]))):
+        mappings = grouped_records[target]
+        if len(mappings) != 1:
+            continue
+        cwd, session_id = next(iter(mappings))
+        resolved.append(
+            {
+                "session": target[0],
+                "window_index": target[1],
+                "pane_index": target[2],
+                "cwd": cwd,
+                "session_id": session_id,
+            }
+        )
+    return resolved
+
+
 def allowed_shells() -> set[str]:
     shells = set(DEFAULT_SHELLS)
     env_shell = os.environ.get("SHELL")
@@ -392,6 +441,19 @@ def is_supported_shell(command: str) -> bool:
 
 def load_prestate(path: Path) -> dict[str, object]:
     return json.loads(path.read_text(encoding="utf-8"))
+
+
+def send_resume_to_pane(pane_id: str, session_id: str) -> None:
+    try:
+        run_tmux("send-keys", "-t", pane_id, "-l", "--", f"codex resume {session_id}")
+    except (OSError, subprocess.SubprocessError) as exc:
+        eprint(f"codex-resurrect.py: send literal failed for {pane_id}: {exc}")
+        return
+
+    try:
+        run_tmux("send-keys", "-t", pane_id, "C-m")
+    except (OSError, subprocess.SubprocessError) as exc:
+        eprint(f"codex-resurrect.py: send enter failed for {pane_id}: {exc}")
 
 
 def post_restore(snapshot_arg: str | None = None) -> None:
@@ -433,15 +495,9 @@ def post_restore(snapshot_arg: str | None = None) -> None:
             (pane.session, pane.window_index, pane.pane_index): pane for pane in panes
         }
         children, commands = parse_process_tree(run_ps_snapshot())
-        seen_targets: set[tuple[str, str, str]] = set()
-        for record in parse_snapshot_records(snapshot_path):
+        for record in restore_targets(snapshot_path):
             target = (record["session"], record["window_index"], record["pane_index"])
-            if target in seen_targets:
-                continue
-            seen_targets.add(target)
             session_id = record["session_id"]
-            if not UUID_RE.fullmatch(session_id):
-                continue
             pane = panes_by_coord.get(target)
             if pane is None:
                 continue
@@ -455,8 +511,7 @@ def post_restore(snapshot_arg: str | None = None) -> None:
                 continue
             if has_codex_descendant(pane.pane_pid, children, commands):
                 continue
-            run_tmux("send-keys", "-t", pane.pane_id, "-l", "--", f"codex resume {session_id}")
-            run_tmux("send-keys", "-t", pane.pane_id, "C-m")
+            send_resume_to_pane(pane.pane_id, session_id)
     finally:
         try:
             state_path.unlink()

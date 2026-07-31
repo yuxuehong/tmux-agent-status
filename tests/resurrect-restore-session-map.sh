@@ -19,6 +19,7 @@ PRESTATE_FILE="$RESURRECT_ROOT/.tmux-agent-status-restore-v1.json"
 FAKE_PANES_FILE="$TMP_DIR/panes.txt"
 FAKE_PS_FILE="$TMP_DIR/ps.txt"
 TMUX_LOG="$TMP_DIR/tmux.log"
+TMUX_JSON_LOG="$TMP_DIR/tmux.jsonl"
 PS_LOG="$TMP_DIR/ps.log"
 
 mkdir -p "$FAKE_BIN" "$RESURRECT_ROOT" "$STATUS_DIR" "$REAL_APP_DIR"
@@ -29,6 +30,16 @@ cat > "$FAKE_BIN/tmux" <<'EOF'
 set -euo pipefail
 
 printf '%s\n' "$*" >> "$TMUX_LOG"
+python3 - "$TMUX_JSON_LOG" "$@" <<'PY'
+from pathlib import Path
+import json
+import sys
+
+path = Path(sys.argv[1])
+with path.open("a", encoding="utf-8") as fh:
+    json.dump(sys.argv[2:], fh, separators=(",", ":"))
+    fh.write("\n")
+PY
 
 case "${1:-}" in
     show-option)
@@ -44,6 +55,17 @@ case "${1:-}" in
         fi
         ;;
     send-keys)
+        target="${3:-}"
+        mode="enter"
+        if [ "${4:-}" = "-l" ]; then
+            mode="literal"
+        fi
+        if [ "$mode" = "literal" ] && [ "$target" = "%17" ]; then
+            exit 1
+        fi
+        if [ "$mode" = "enter" ] && [ "$target" = "%19" ]; then
+            exit 1
+        fi
         exit 0
         ;;
 esac
@@ -113,6 +135,7 @@ run_hook() {
     HOSTNAME="testhost" \
     SHELL="/bin/zsh" \
     TMUX_LOG="$TMUX_LOG" \
+    TMUX_JSON_LOG="$TMUX_JSON_LOG" \
     PS_LOG="$PS_LOG" \
     FAKE_PANES_FILE="$FAKE_PANES_FILE" \
     FAKE_PS_FILE="$FAKE_PS_FILE" \
@@ -157,6 +180,14 @@ payload = (
     f"{record_type}\t{{\"cwd\":\"{linked_app_dir}\",\"pane_index\":\"5\",\"session\":\"proj\",\"session_id\":\"66666666-6666-6666-6666-666666666666\",\"window_index\":\"1\"}}\n"
     f"{record_type}\t{{\"cwd\":\"{linked_app_dir}\",\"pane_index\":\"6\",\"session\":\"proj\",\"session_id\":\"77777777-7777-7777-7777-777777777777\",\"window_index\":\"1\"}}\n"
     f"{record_type}\t{{\"cwd\":\"{linked_app_dir}\",\"pane_index\":\"7\",\"session\":\"proj\",\"session_id\":\"not-a-uuid\",\"window_index\":\"1\"}}\n"
+    f"{record_type}\t{{\"cwd\":\"{linked_app_dir}\",\"pane_index\":\"8\",\"session\":\"proj\",\"session_id\":\"not-a-uuid\",\"window_index\":\"1\"}}\n"
+    f"{record_type}\t{{\"cwd\":\"{linked_app_dir}\",\"pane_index\":\"8\",\"session\":\"proj\",\"session_id\":\"88888888-8888-8888-8888-888888888888\",\"window_index\":\"1\"}}\n"
+    f"{record_type}\t{{\"cwd\":\"{linked_app_dir}\",\"pane_index\":\"9\",\"session\":\"proj\",\"session_id\":\"99999999-9999-9999-9999-999999999999\",\"window_index\":\"1\"}}\n"
+    f"{record_type}\t{{\"cwd\":\"{linked_app_dir}/conflict\",\"pane_index\":\"9\",\"session\":\"proj\",\"session_id\":\"aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa\",\"window_index\":\"1\"}}\n"
+    f"{record_type}\t{{\"cwd\":\"{linked_app_dir}\",\"pane_index\":\"10\",\"session\":\"proj\",\"session_id\":\"10101010-1010-1010-1010-101010101010\",\"window_index\":\"1\"}}\n"
+    f"{record_type}\t{{\"cwd\":\"{linked_app_dir}\",\"pane_index\":\"11\",\"session\":\"proj\",\"session_id\":\"11111111-2222-3333-4444-555555555555\",\"window_index\":\"1\"}}\n"
+    f"{record_type}\t{{\"cwd\":\"{linked_app_dir}\",\"pane_index\":\"12\",\"session\":\"proj\",\"session_id\":\"12121212-1212-1212-1212-121212121212\",\"window_index\":\"1\"}}\n"
+    f"{record_type}\t{{\"cwd\":\"{linked_app_dir}\",\"pane_index\":\"13\",\"session\":\"proj\",\"session_id\":\"13131313-1313-1313-1313-131313131313\",\"window_index\":\"1\"}}\n"
 )
 Path(sys.argv[1]).write_text(payload, encoding="utf-8")
 PY
@@ -170,6 +201,7 @@ set_ps \
     "  200     1 -zsh"
 
 : > "$TMUX_LOG"
+: > "$TMUX_JSON_LOG"
 : > "$PS_LOG"
 run_hook pre-restore
 
@@ -199,7 +231,13 @@ set_panes \
     $'proj\x1f1\x1f4\x1f%11\x1f1100\x1f'"$WORK_ROOT"'/elsewhere\x1fzsh\x1f0' \
     $'proj\x1f1\x1f5\x1f%12\x1f1200\x1f'"$REAL_APP_DIR"$'\x1fpython\x1f0' \
     $'proj\x1f1\x1f6\x1f%13\x1f1300\x1f'"$REAL_APP_DIR"$'\x1fbash\x1f0' \
-    $'proj\x1f1\x1f7\x1f%14\x1f1400\x1f'"$REAL_APP_DIR"$'\x1fzsh\x1f0'
+    $'proj\x1f1\x1f7\x1f%14\x1f1400\x1f'"$REAL_APP_DIR"$'\x1fzsh\x1f0' \
+    $'proj\x1f1\x1f8\x1f%15\x1f1500\x1f'"$REAL_APP_DIR"$'\x1fzsh\x1f0' \
+    $'proj\x1f1\x1f9\x1f%16\x1f1600\x1f'"$REAL_APP_DIR"$'\x1fzsh\x1f0' \
+    $'proj\x1f1\x1f10\x1f%17\x1f1700\x1f'"$REAL_APP_DIR"$'\x1fzsh\x1f0' \
+    $'proj\x1f1\x1f11\x1f%18\x1f1800\x1f'"$REAL_APP_DIR"$'\x1fzsh\x1f0' \
+    $'proj\x1f1\x1f12\x1f%19\x1f1900\x1f'"$REAL_APP_DIR"$'\x1fzsh\x1f0' \
+    $'proj\x1f1\x1f13\x1f%20\x1f2000\x1f'"$REAL_APP_DIR"$'\x1fzsh\x1f0'
 set_ps \
     "  900     1 -zsh" \
     " 1000     1 -zsh" \
@@ -207,9 +245,16 @@ set_ps \
     " 1200     1 python worker.py" \
     " 1300     1 -bash" \
     " 1301  1300 /opt/homebrew/bin/codex --model gpt-5" \
-    " 1400     1 -zsh"
+    " 1400     1 -zsh" \
+    " 1500     1 -zsh" \
+    " 1600     1 -zsh" \
+    " 1700     1 -zsh" \
+    " 1800     1 -zsh" \
+    " 1900     1 -zsh" \
+    " 2000     1 -zsh"
 
 : > "$TMUX_LOG"
+: > "$TMUX_JSON_LOG"
 : > "$PS_LOG"
 run_hook post-restore
 
@@ -230,6 +275,14 @@ assert_not_contains "send-keys -t %11 " "$TMUX_LOG" "cwd mismatches must not rec
 assert_not_contains "send-keys -t %12 " "$TMUX_LOG" "non-shell panes must not receive resume"
 assert_not_contains "send-keys -t %13 " "$TMUX_LOG" "panes with live Codex descendants must not receive resume"
 assert_not_contains "send-keys -t %14 " "$TMUX_LOG" "invalid UUID records must not resume even when a matching live shell pane exists"
+assert_contains "send-keys -t %15 -l -- codex resume 88888888-8888-8888-8888-888888888888" "$TMUX_LOG" \
+    "a valid mapping after an invalid duplicate for the same target should still resume"
+assert_not_contains "send-keys -t %16 " "$TMUX_LOG" "conflicting valid mappings for one target must fail closed"
+assert_contains "send-keys -t %18 -l -- codex resume 11111111-2222-3333-4444-555555555555" "$TMUX_LOG" \
+    "send failure on one target must not block later valid targets"
+assert_contains "send-keys -t %20 -l -- codex resume 13131313-1313-1313-1313-131313131313" "$TMUX_LOG" \
+    "enter failure on one target must not block later valid targets"
+assert_not_contains "send-keys -t %16 C-m" "$TMUX_LOG" "conflicting targets must not receive Enter either"
 
 if [ -e "$PRESTATE_FILE" ]; then
     echo "Assertion failed: post-restore should consume prestate after use" >&2
@@ -238,7 +291,24 @@ fi
 
 assert_eq "-eo pid=,ppid=,args=" "$(cat "$PS_LOG")" "post-restore should use one ps snapshot"
 
+python3 - "$TMUX_JSON_LOG" <<'PY'
+import json
+from pathlib import Path
+import sys
+
+entries = [json.loads(line) for line in Path(sys.argv[1]).read_text(encoding="utf-8").splitlines() if line]
+
+expected_literal = ["send-keys", "-t", "%9", "-l", "--", "codex resume 11111111-1111-1111-1111-111111111111"]
+expected_enter = ["send-keys", "-t", "%9", "C-m"]
+
+if expected_literal not in entries:
+    raise SystemExit(f"missing literal argv boundary log: {entries!r}")
+if expected_enter not in entries:
+    raise SystemExit(f"missing enter argv boundary log: {entries!r}")
+PY
+
 : > "$TMUX_LOG"
+: > "$TMUX_JSON_LOG"
 run_hook post-restore
 if [ -s "$TMUX_LOG" ] && grep -Fq "send-keys" "$TMUX_LOG"; then
     echo "Assertion failed: second post-restore should not replay resumes" >&2

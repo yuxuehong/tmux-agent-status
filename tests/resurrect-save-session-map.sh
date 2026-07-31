@@ -36,6 +36,8 @@ rows = [
     ("beta", "4", "0", "%8", "800", "/work/beta", "zsh", "0"),
     ("theta", "5", "0", "%9", "900", "/work/theta", "zsh", "0"),
     ("omega", "6", "0", "%10", "1000", "/work/omega", "zsh", "0"),
+    ("iota", "7", "0", "%11", "1100", "/work/iota", "zsh", "0"),
+    ("kappa", "8", "0", "%12", "1200", "/work/kappa", "zsh", "0"),
 ]
 for row in rows:
     print("\x1f".join(row))
@@ -78,6 +80,10 @@ cat <<'OUT'
   901   900 /opt/homebrew/bin/codex --model gpt-5
  1000     1 -zsh
  1001  1000 /usr/bin/grep codex
+ 1100     1 -zsh
+ 1101  1100 /opt/homebrew/bin/codex --model gpt-5
+ 1200     1 -zsh
+ 1201  1200 /opt/homebrew/bin/codex --model gpt-5
 OUT
 EOF
 chmod +x "$FAKE_BIN/ps"
@@ -112,6 +118,15 @@ EOF
 cat > "$PANE_DIR/omega_%10.agent" <<'EOF'
 codex
 EOF
+python3 - "$PANE_DIR/iota_%11.agent" <<'PY'
+from pathlib import Path
+import sys
+
+Path(sys.argv[1]).write_bytes(b"\xff\xfe")
+PY
+cat > "$PANE_DIR/kappa_%12.agent" <<'EOF'
+codex
+EOF
 
 cat > "$META_DIR/zeta_%1.json" <<'EOF'
 {"session":"zeta","pane":"%1","session_id":"11111111-1111-1111-1111-111111111111","cwd":"/work/zeta","prompt_length":99}
@@ -143,6 +158,15 @@ EOF
 cat > "$META_DIR/omega_%10.json" <<'EOF'
 {"session":"omega","pane":"%10","session_id":"aaaaaaaa-1111-2222-3333-bbbbbbbbbbbb","cwd":"/work/omega"}
 EOF
+cat > "$META_DIR/iota_%11.json" <<'EOF'
+{"session":"iota","pane":"%11","session_id":"bbbbbbbb-1111-2222-3333-cccccccccccc","cwd":"/work/iota"}
+EOF
+python3 - "$META_DIR/kappa_%12.json" <<'PY'
+from pathlib import Path
+import sys
+
+Path(sys.argv[1]).write_bytes(b"\xff\xfe")
+PY
 
 python3 - "$SNAPSHOT_FILE" <<'PY'
 from pathlib import Path
