@@ -13,6 +13,8 @@ source "$CURRENT_DIR/lib/session-status.sh"
 source "$CURRENT_DIR/lib/sidebar-clients.sh"
 # shellcheck source=lib/sidebar-status.sh
 source "$CURRENT_DIR/lib/sidebar-status.sh"
+# shellcheck source=lib/sidebar-selection.sh
+source "$CURRENT_DIR/lib/sidebar-selection.sh"
 # shellcheck source=lib/selection-targets.sh
 source "$CURRENT_DIR/lib/selection-targets.sh"
 
@@ -38,7 +40,8 @@ handle_animation_signal() {
     (( _HAS_WORKING )) && ANIMATE_TICK=1
 }
 
-trap cleanup EXIT INT TERM HUP
+trap cleanup EXIT
+trap 'exit 0' INT TERM HUP
 trap handle_refresh_signal USR1
 trap handle_animation_signal USR2
 RESIZED=0
@@ -79,6 +82,7 @@ SEARCH_ACTIVE=0
 # Cached values from collect(), used by render().
 CUR_SESSION=""
 CUR_PANE=""
+CUR_WINDOW_INDEX=""
 
 
 # Screen row (1-based) → selectable index. Populated by render().
@@ -126,6 +130,23 @@ SPINNER_TICK=0
 _PREVIEW_SEL=""
 _PREVIEW_LINES=()
 _PREVIEW_DIRTY=1
+_LAST_LIFECYCLE_CHECK=0
+
+_check_lifecycle() {
+    local now
+    now="$(date +%s)"
+    (( now - _LAST_LIFECYCLE_CHECK < 5 )) && return 0
+    _LAST_LIFECYCLE_CHECK="$now"
+
+    if [[ -n "${SELF_PANE:-}" ]]; then
+        tmux list-panes -a -F '#{pane_id}' 2>/dev/null | grep -Fxq "$SELF_PANE" || exit 0
+        return 0
+    fi
+
+    if (( PREVIEW_MODE )) && [[ "$PPID" == "1" ]]; then
+        exit 0
+    fi
+}
 
 _queue_spinner_target() {
     SPINNER_ROWS+=("$1")
@@ -199,6 +220,18 @@ _collect_cur_client() {
     local info
     info=$(tmux display-message -p $'#{client_session}\t#{pane_id}\t#{window_index}' 2>/dev/null || true)
     IFS=$'\t' read -r CUR_SESSION CUR_PANE CUR_WINDOW_INDEX <<< "$info"
+}
+
+_sync_selected_to_current_client() {
+    local active_index
+
+    (( SEL_COUNT > SESS_START )) || return 0
+    active_index="$(sidebar_active_selection_index "$CUR_SESSION" "$CUR_PANE" "$CUR_WINDOW_INDEX")" || return 0
+    [[ "$active_index" == "$SELECTED" ]] && return 0
+
+    SELECTED="$active_index"
+    NEEDS_RENDER=1
+    _PREVIEW_DIRTY=1
 }
 
 collect() {
@@ -1032,6 +1065,7 @@ ANIMATE_TICK=0
 while true; do
     # Exit if our pane/TTY is gone (prevents orphaned processes).
     [[ ! -t 0 ]] && exit 0
+    _check_lifecycle
 
     if (( NEEDS_COLLECT )); then
         prev_cache_mtime="$_LAST_STATUS_MTIME"
@@ -1042,7 +1076,10 @@ while true; do
             NEEDS_RENDER=1
             _PREVIEW_DIRTY=1
         fi
-        [[ "$cur_token" != "$prev_cur" ]] && NEEDS_RENDER=1
+        if [[ "$cur_token" != "$prev_cur" ]]; then
+            _sync_selected_to_current_client
+            NEEDS_RENDER=1
+        fi
     fi
     NEEDS_COLLECT=0
     if (( RESIZED )); then
@@ -1201,6 +1238,11 @@ while true; do
                 /)   SEARCH_ACTIVE=1; SEARCH_QUERY="" ;;
                 q)   exit 0 ;;
             esac
+        fi
+    else
+        read_status=$?
+        if (( read_status <= 128 )); then
+            exit 0
         fi
     fi
 done
