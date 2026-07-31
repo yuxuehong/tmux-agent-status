@@ -11,6 +11,8 @@ PLUGIN_DIR="$(dirname "$CURRENT_DIR")"
 source "$CURRENT_DIR/lib/session-status.sh"
 # shellcheck source=lib/sidebar-clients.sh
 source "$CURRENT_DIR/lib/sidebar-clients.sh"
+# shellcheck source=lib/sidebar-status.sh
+source "$CURRENT_DIR/lib/sidebar-status.sh"
 # shellcheck source=lib/selection-targets.sh
 source "$CURRENT_DIR/lib/selection-targets.sh"
 
@@ -527,7 +529,7 @@ render() {
             else
                 local _icon _ic; _set_icon_color "$state"
                 icon_str="${_ic}${_icon}${RST}"; icon_vlen=1
-                [[ "" == "working" || "" == "tool-running" ]] && has_working_spinner=1
+                sidebar_status_is_animated "$state" && has_working_spinner=1
             fi
 
             local max_n=$((LW - 5 - icon_vlen))
@@ -590,7 +592,7 @@ render() {
             else
                 local _icon _ic; _set_icon_color "$state"
                 icon_str="${_ic}${_icon}${RST}"; icon_vlen=1
-                [[ "" == "working" || "" == "tool-running" ]] && has_working_spinner=1
+                sidebar_status_is_animated "$state" && has_working_spinner=1
             fi
 
             local tree="├"; [[ "$is_last" == "1" ]] && tree="└"
@@ -719,19 +721,19 @@ render() {
             if (( is_sel )); then
                 pad=$((LW - vlen - 8))
                 (( pad < 0 )) && pad=0
-                [[ "" == "working" || "" == "tool-running" ]] && _queue_spinner_target "$((line + 1))" "$((6 + vlen + pad + 1))" "$_spinner_bg"
+                sidebar_status_is_animated "$pstatus" && _queue_spinner_target "$((line + 1))" "$((6 + vlen + pad + 1))" "$_spinner_bg"
                 buf+="${SEL_BG}  ${BOLD}▸${RST}${SEL_BG} ${DIM}${tree}${RST}${SEL_BG} ${DIM}${agent}${RST}${active_tag}${SEL_BG}"
                 buf+="$(printf '%*s' "$pad" '')${_ic}${_icon}${RST}\033[K\n"
             elif (( is_cur )); then
                 pad=$((LW - vlen - 8))
                 (( pad < 0 )) && pad=0
-                [[ "" == "working" || "" == "tool-running" ]] && _queue_spinner_target "$((line + 1))" "$((6 + vlen + pad + 1))" "$_spinner_bg"
+                sidebar_status_is_animated "$pstatus" && _queue_spinner_target "$((line + 1))" "$((6 + vlen + pad + 1))" "$_spinner_bg"
                 buf+="${CUR_BG}  ${ACC_GRN}▌${RST}${CUR_BG} ${DIM}${tree}${RST}${CUR_BG} ${DIM}${agent}${RST}${active_tag}${CUR_BG}"
                 buf+="$(printf '%*s' "$pad" '')${_ic}${_icon}${RST}\033[K\n"
             else
                 pad=$((LW - ${#agent} - 8))
                 (( pad < 0 )) && pad=0
-                [[ "" == "working" || "" == "tool-running" ]] && _queue_spinner_target "$((line + 1))" "$((6 + ${#agent} + pad + 1))" "$_spinner_bg"
+                sidebar_status_is_animated "$pstatus" && _queue_spinner_target "$((line + 1))" "$((6 + ${#agent} + pad + 1))" "$_spinner_bg"
                 buf+="    ${DIM}${tree} ${agent}${RST}"
                 buf+="$(printf '%*s' "$pad" '')${_ic}${_icon}${RST}\033[K\n"
             fi
@@ -761,19 +763,19 @@ render() {
             if (( is_sel )); then
                 pad=$((LW - vlen - 10))
                 (( pad < 0 )) && pad=0
-                [[ "" == "working" || "" == "tool-running" ]] && _queue_spinner_target "$((line + 1))" "$((8 + vlen + pad + 1))" "$_spinner_bg"
+                sidebar_status_is_animated "$pstatus" && _queue_spinner_target "$((line + 1))" "$((8 + vlen + pad + 1))" "$_spinner_bg"
                 buf+="${SEL_BG}  ${BOLD}▸${RST}${SEL_BG} ${DIM}${vert} ${tree}${RST}${SEL_BG} ${DIM}${agent}${RST}${active_tag}${SEL_BG}"
                 buf+="$(printf '%*s' "$pad" '')${_ic}${_icon}${RST}\033[K\n"
             elif (( is_cur )); then
                 pad=$((LW - vlen - 10))
                 (( pad < 0 )) && pad=0
-                [[ "" == "working" || "" == "tool-running" ]] && _queue_spinner_target "$((line + 1))" "$((8 + vlen + pad + 1))" "$_spinner_bg"
+                sidebar_status_is_animated "$pstatus" && _queue_spinner_target "$((line + 1))" "$((8 + vlen + pad + 1))" "$_spinner_bg"
                 buf+="${CUR_BG}  ${ACC_GRN}▌${RST}${CUR_BG} ${DIM}${vert} ${tree}${RST}${CUR_BG} ${DIM}${agent}${RST}${active_tag}${CUR_BG}"
                 buf+="$(printf '%*s' "$pad" '')${_ic}${_icon}${RST}\033[K\n"
             else
                 pad=$((LW - ${#agent} - 10))
                 (( pad < 0 )) && pad=0
-                [[ "" == "working" || "" == "tool-running" ]] && _queue_spinner_target "$((line + 1))" "$((8 + ${#agent} + pad + 1))" "$_spinner_bg"
+                sidebar_status_is_animated "$pstatus" && _queue_spinner_target "$((line + 1))" "$((8 + ${#agent} + pad + 1))" "$_spinner_bg"
                 buf+="    ${DIM}${vert} ${tree} ${agent}${RST}"
                 buf+="$(printf '%*s' "$pad" '')${_ic}${_icon}${RST}\033[K\n"
             fi
