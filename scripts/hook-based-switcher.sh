@@ -41,6 +41,25 @@ status_label() {
     esac
 }
 
+switcher_pane_has_tracking() {
+    local session="$1"
+    local pane_id="$2"
+
+    [ -f "$PANE_DIR/${session}_${pane_id}.status" ] ||
+        [ -s "$PANE_DIR/${session}_${pane_id}.agent" ] ||
+        [ -f "$WAIT_DIR/${session}_${pane_id}.wait" ] ||
+        [ -f "$PARKED_DIR/${session}_${pane_id}.parked" ]
+}
+
+get_switcher_pane_status() {
+    local session="$1"
+    local pane_id="$2"
+
+    if switcher_pane_has_tracking "$session" "$pane_id"; then
+        get_pane_status "$session" "$pane_id"
+    fi
+}
+
 best_status_for_panes() {
     local session="$1"
     shift
@@ -52,7 +71,7 @@ best_status_for_panes() {
         [ -n "$pane_id" ] || continue
 
         local pane_status pane_priority
-        pane_status=$(get_pane_status "$session" "$pane_id")
+        pane_status=$(get_switcher_pane_status "$session" "$pane_id")
         pane_priority=$(status_priority "$pane_status")
         if [ "$pane_priority" -gt "$best_priority" ]; then
             best_priority="$pane_priority"
@@ -286,7 +305,6 @@ get_switcher_rows() {
 
             local window_status window_icon
             window_status=$(best_status_for_panes "$session" "${panes[@]}")
-            [ -z "$window_status" ] && window_status="$session_status"
             window_icon=$(status_icon "$window_status")
             local window_token="${session}:w${window_index}"
             local window_marker="•"
@@ -304,7 +322,7 @@ get_switcher_rows() {
 
             for pane in "${panes[@]}"; do
                 local pane_status pane_icon badge
-                pane_status=$(get_pane_status "$session" "$pane")
+                pane_status=$(get_switcher_pane_status "$session" "$pane")
                 pane_icon=$(status_icon "$pane_status")
                 badge=$(pane_agent_badge "$session" "$pane")
                 printf 'P\t%s:%s\t%b      • [pane] %s / %s : %s [%s]%b\n' \

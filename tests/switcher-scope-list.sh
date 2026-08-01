@@ -26,10 +26,12 @@ case "\${1:-}" in
                 *pane_id*)
                     printf 'repo${tab}%%1${tab}0${tab}main${tab}bash${tab}\n'
                     printf 'repo${tab}%%2${tab}1${tab}review${tab}nvim${tab}\n'
+                    printf 'repo${tab}%%3${tab}2${tab}shell${tab}zsh${tab}\n'
                     ;;
                 *window_index*)
                     printf 'repo${tab}0\n'
                     printf 'repo${tab}1\n'
+                    printf 'repo${tab}2\n'
                     ;;
             esac
             exit 0
@@ -84,8 +86,10 @@ expanded_session_output="$(PATH="$FAKE_BIN:$PATH" HOME="$TEST_HOME" "$REPO_DIR/s
 
 assert_contains "[window] repo / main" "$expanded_session_output" "expanded sessions should reveal their windows"
 assert_contains "[window] repo / review" "$expanded_session_output" "expanded sessions should reveal all windows"
+assert_contains $'\033[90m·\033[0m    ▾ [window] repo / shell' "$expanded_session_output" "windows without pane status should remain idle instead of inheriting session activity"
 assert_contains "[pane] repo / main : bash" "$expanded_session_output" "expanded sessions should reveal panes in every window"
 assert_contains "[pane] repo / review : nvim" "$expanded_session_output" "expanded sessions should reveal panes in every window"
+assert_contains $'\033[90m·\033[0m      • [pane] repo / shell : zsh [idle]' "$expanded_session_output" "untracked shell panes should remain idle instead of inheriting session activity"
 
 PATH="$FAKE_BIN:$PATH" HOME="$TEST_HOME" \
     "$REPO_DIR/scripts/hook-based-switcher.sh" --state-dir "$STATE_DIR" --toggle-expand "repo:w1" "P"
