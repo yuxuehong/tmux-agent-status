@@ -4,7 +4,6 @@ set -euo pipefail
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 TMP_DIR="$(mktemp -d)"
-trap 'rm -rf "$TMP_DIR"' EXIT
 
 TEST_HOME="$TMP_DIR/home"
 FAKE_BIN="$TMP_DIR/bin"
@@ -12,6 +11,33 @@ STATUS_DIR="$TEST_HOME/.cache/tmux-agent-status"
 WAIT_DIR="$STATUS_DIR/wait"
 PANE_DIR="$STATUS_DIR/panes"
 PID_FILE="$STATUS_DIR/smart-monitor.pid"
+
+wait_for_pid_exit() {
+    local pid="$1"
+
+    [ -n "$pid" ] || return 0
+    for _ in {1..50}; do
+        if ! kill -0 "$pid" 2>/dev/null; then
+            return 0
+        fi
+        sleep 0.1
+    done
+    return 1
+}
+
+cleanup() {
+    local monitor_pid=""
+
+    if [ -f "$PID_FILE" ]; then
+        monitor_pid="$(cat "$PID_FILE" 2>/dev/null || true)"
+    fi
+    if [ -n "$monitor_pid" ]; then
+        kill "$monitor_pid" 2>/dev/null || true
+        wait_for_pid_exit "$monitor_pid" || true
+    fi
+    rm -rf "$TMP_DIR"
+}
+trap cleanup EXIT
 
 mkdir -p "$FAKE_BIN" "$WAIT_DIR" "$PANE_DIR"
 
@@ -24,6 +50,13 @@ case "${1:-}" in
         echo "local-session"
         ;;
     list-panes)
+        if [ -n "${TEST_SESSION_WAIT_FILE:-}" ] && \
+           [ ! -f "$TEST_SESSION_WAIT_FILE" ] && \
+           [ -n "${TEST_RECOMPUTE_DELAY_MARKER:-}" ] && \
+           [ ! -f "$TEST_RECOMPUTE_DELAY_MARKER" ]; then
+            : > "$TEST_RECOMPUTE_DELAY_MARKER"
+            sleep 2
+        fi
         echo "zsh"
         ;;
     show-option)
@@ -55,17 +88,32 @@ echo "$expiry_time" > "$WAIT_DIR/local-session_%1.wait"
 echo "wait" > "$STATUS_DIR/local-session.status"
 echo "wait" > "$PANE_DIR/local-session_%1.status"
 
-PATH="$FAKE_BIN:$PATH" HOME="$TEST_HOME" "$REPO_DIR/smart-monitor.sh" start
+PATH="$FAKE_BIN:$PATH" \
+HOME="$TEST_HOME" \
+TEST_SESSION_WAIT_FILE="$WAIT_DIR/local-session.wait" \
+TEST_RECOMPUTE_DELAY_MARKER="$TMP_DIR/recompute-delay-used" \
+    "$REPO_DIR/smart-monitor.sh" start
 
-for _ in 1 2 3 4 5; do
-    if [ ! -f "$WAIT_DIR/local-session.wait" ]; then
+expiry_complete=0
+for _ in {1..100}; do
+    session_status="$(cat "$STATUS_DIR/local-session.status" 2>/dev/null || true)"
+    pane_status="$(cat "$PANE_DIR/local-session_%1.status" 2>/dev/null || true)"
+    if [ ! -f "$WAIT_DIR/local-session.wait" ] && \
+       [ ! -f "$WAIT_DIR/local-session_%1.wait" ] && \
+       [ "$session_status" = "done" ] && \
+       [ "$pane_status" = "done" ]; then
+        expiry_complete=1
         break
     fi
-    sleep 1
+    sleep 0.1
 done
 
-if [ -f "$WAIT_DIR/local-session.wait" ]; then
-    echo "Assertion failed: smart monitor should expire local wait timers without SSH sessions" >&2
+if [ "$expiry_complete" -ne 1 ]; then
+    echo "Assertion failed: smart monitor should finish expiring session and pane wait state" >&2
+    printf 'session_wait=%s pane_wait=%s session_status=%s pane_status=%s\n' \
+        "$([ -f "$WAIT_DIR/local-session.wait" ] && echo present || echo absent)" \
+        "$([ -f "$WAIT_DIR/local-session_%1.wait" ] && echo present || echo absent)" \
+        "$session_status" "$pane_status" >&2
     exit 1
 fi
 
@@ -80,11 +128,11 @@ if [ -f "$WAIT_DIR/local-session_%1.wait" ]; then
     exit 1
 fi
 
-for _ in 1 2 3; do
+for _ in {1..100}; do
     if [ ! -f "$PID_FILE" ]; then
         break
     fi
-    sleep 1
+    sleep 0.1
 done
 
 if [ -f "$PID_FILE" ]; then

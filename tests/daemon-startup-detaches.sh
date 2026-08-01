@@ -9,16 +9,40 @@ collector_pid=""
 monitor_pid=""
 smart_monitor_pid=""
 
+wait_for_pid_exit() {
+    local pid="$1"
+
+    [ -n "$pid" ] || return 0
+    for _ in {1..50}; do
+        if ! kill -0 "$pid" 2>/dev/null; then
+            return 0
+        fi
+        sleep 0.1
+    done
+
+    return 1
+}
+
+stop_pid() {
+    local pid="$1"
+
+    [ -n "$pid" ] || return 0
+    kill "$pid" 2>/dev/null || true
+    wait_for_pid_exit "$pid" || true
+}
+
 cleanup() {
-    local pid=""
+    # Stop the process that can restart smart-monitor before reading its
+    # latest PID. Wait for every detached process before deleting TEST_HOME.
+    stop_pid "$monitor_pid"
 
     if [ -f "$STATUS_DIR/smart-monitor.pid" ]; then
         smart_monitor_pid="$(cat "$STATUS_DIR/smart-monitor.pid" 2>/dev/null || true)"
     fi
 
-    for pid in "$plugin_pid" "$collector_pid" "$monitor_pid" "$smart_monitor_pid"; do
-        [ -n "$pid" ] && kill "$pid" 2>/dev/null || true
-    done
+    stop_pid "$smart_monitor_pid"
+    stop_pid "$collector_pid"
+    stop_pid "$plugin_pid"
 
     rm -rf "$TMP_DIR"
 }
