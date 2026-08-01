@@ -34,20 +34,39 @@ case "\${1:-}" in
     list-panes)
         case "\${2:-}" in
             -a)
-                printf 'alpha${tab}%%1${tab}0${tab}main${tab}bash${tab}\n'
-                printf 'alpha${tab}%%2${tab}0${tab}main${tab}codex${tab}\n'
-                printf 'alpha${tab}%%3${tab}0${tab}main${tab}claude${tab}\n'
-                printf 'alpha${tab}%%4${tab}1${tab}later${tab}bash${tab}\n'
-                printf 'alpha${tab}%%5${tab}1${tab}later${tab}codex${tab}\n'
-                printf 'alpha${tab}%%6${tab}1${tab}later${tab}claude${tab}\n'
-                printf 'alpha${tab}%%7${tab}2${tab}wait${tab}bash${tab}\n'
-                printf 'beta${tab}%%8${tab}0${tab}misc${tab}bash${tab}\n'
-                printf 'beta${tab}%%9${tab}0${tab}misc${tab}bash${tab}\n'
-                printf 'alpha${tab}%%10${tab}2${tab}wait${tab}codex${tab}\n'
-                printf 'alpha${tab}%%11${tab}3${tab}shell${tab}bash${tab}\n'
-                printf 'alpha${tab}%%12${tab}3${tab}empty${tab}bash${tab}\n'
-                printf 'alpha${tab}%%13${tab}4${tab}side${tab}bash${tab}agent-sidebar\n'
-                printf 'alpha${tab}%%14${tab}4${tab}review${tab}codex${tab}\n'
+                format=""
+                for arg in "\$@"; do format="\$arg"; done
+                if [[ "\$format" == *'#{pane_index}'* ]]; then
+                    printf 'alpha${tab}%%1${tab}7${tab}0${tab}main${tab}bash${tab}\n'
+                    printf 'alpha${tab}%%2${tab}8${tab}0${tab}main${tab}codex${tab}\n'
+                    printf 'alpha${tab}%%3${tab}9${tab}0${tab}main${tab}claude${tab}\n'
+                    printf 'alpha${tab}%%4${tab}5${tab}1${tab}later${tab}bash${tab}\n'
+                    printf 'alpha${tab}%%5${tab}6${tab}1${tab}later${tab}codex${tab}\n'
+                    printf 'alpha${tab}%%6${tab}7${tab}1${tab}later${tab}claude${tab}\n'
+                    printf 'alpha${tab}%%7${tab}8${tab}2${tab}wait${tab}bash${tab}\n'
+                    printf 'beta${tab}%%8${tab}4${tab}0${tab}misc${tab}bash${tab}\n'
+                    printf 'beta${tab}%%9${tab}5${tab}0${tab}misc${tab}bash${tab}\n'
+                    printf 'alpha${tab}%%10${tab}9${tab}2${tab}wait${tab}codex${tab}\n'
+                    printf 'alpha${tab}%%11${tab}3${tab}3${tab}shell${tab}bash${tab}\n'
+                    printf 'alpha${tab}%%12${tab}4${tab}3${tab}empty${tab}bash${tab}\n'
+                    printf 'alpha${tab}%%13${tab}1${tab}4${tab}side${tab}bash${tab}agent-sidebar\n'
+                    printf 'alpha${tab}%%14${tab}2${tab}4${tab}review${tab}codex${tab}\n'
+                else
+                    printf 'alpha${tab}%%1${tab}0${tab}main${tab}bash${tab}\n'
+                    printf 'alpha${tab}%%2${tab}0${tab}main${tab}codex${tab}\n'
+                    printf 'alpha${tab}%%3${tab}0${tab}main${tab}claude${tab}\n'
+                    printf 'alpha${tab}%%4${tab}1${tab}later${tab}bash${tab}\n'
+                    printf 'alpha${tab}%%5${tab}1${tab}later${tab}codex${tab}\n'
+                    printf 'alpha${tab}%%6${tab}1${tab}later${tab}claude${tab}\n'
+                    printf 'alpha${tab}%%7${tab}2${tab}wait${tab}bash${tab}\n'
+                    printf 'beta${tab}%%8${tab}0${tab}misc${tab}bash${tab}\n'
+                    printf 'beta${tab}%%9${tab}0${tab}misc${tab}bash${tab}\n'
+                    printf 'alpha${tab}%%10${tab}2${tab}wait${tab}codex${tab}\n'
+                    printf 'alpha${tab}%%11${tab}3${tab}shell${tab}bash${tab}\n'
+                    printf 'alpha${tab}%%12${tab}3${tab}empty${tab}bash${tab}\n'
+                    printf 'alpha${tab}%%13${tab}4${tab}side${tab}bash${tab}agent-sidebar\n'
+                    printf 'alpha${tab}%%14${tab}4${tab}review${tab}codex${tab}\n'
+                fi
                 ;;
             -t)
                 exit 0
@@ -168,6 +187,8 @@ if [ "$agents_rows" != "$forced_agents_rows" ]; then
 fi
 
 assert_contains $'P\talpha:%3\t' "$agents_rows" "Agents targets should keep the literal session:pane target"
+assert_contains 'alpha:0.9 [codex]' "$agents_rows" "Agents display labels should use pane_index instead of pane_id"
+assert_not_contains 'alpha:0.3 [codex]' "$agents_rows" "Agents display labels must not derive pane indexes from pane IDs"
 assert_contains $'P\tbeta:%8\t' "$agents_rows" "Agents should include marker panes with unknown status"
 assert_contains $'P\tbeta:%9\t' "$agents_rows" "Agents should include idle marker panes"
 assert_not_contains "alpha:%11" "$agents_rows" "Agents should exclude ordinary panes even when session state is active"

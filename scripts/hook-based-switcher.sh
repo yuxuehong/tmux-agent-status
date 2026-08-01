@@ -319,10 +319,10 @@ get_agents_rows() {
     local tab=$'\t'
 
     {
-        local session="" pane_id="" win_idx="" win_name="" cmd="" pane_title=""
+        local session="" pane_id="" pane_index="" win_idx="" win_name="" cmd="" pane_title=""
         local sequence=0
 
-        while IFS=$'\t' read -r session pane_id win_idx win_name cmd pane_title; do
+        while IFS=$'\t' read -r session pane_id pane_index win_idx win_name cmd pane_title; do
             [ -n "$session" ] || continue
             [ -n "$pane_id" ] || continue
             [ "$pane_title" = "agent-sidebar" ] && continue
@@ -344,10 +344,10 @@ get_agents_rows() {
                 "$pane_priority" "$sequence" \
                 "$session" "$pane_id" \
                 "$pane_icon" "$(status_label "$pane_status")" \
-                "$session" "$win_idx" "${pane_id#%}" "$agent" "$win_name"
+                "$session" "$win_idx" "$pane_index" "$agent" "$win_name"
             sequence=$((sequence + 1))
         done < <(tmux list-panes -a -F \
-            "#{session_name}${tab}#{pane_id}${tab}#{window_index}${tab}#{window_name}${tab}#{pane_current_command}${tab}#{pane_title}" 2>/dev/null)
+            "#{session_name}${tab}#{pane_id}${tab}#{pane_index}${tab}#{window_index}${tab}#{window_name}${tab}#{pane_current_command}${tab}#{pane_title}" 2>/dev/null)
     } | LC_ALL=C sort -k1,1n -k2,2n | cut -f3-
 }
 
