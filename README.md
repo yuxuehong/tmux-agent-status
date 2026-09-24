@@ -257,6 +257,34 @@ park timers/modes, and it does not recreate the persistent done inbox from the
 snapshot. Those states continue to be managed by the live plugin files and
 hooks.
 
+### Automatic restores with tmux-continuum
+
+The [automatic restore configuration example](examples/tmux-auto-restore.conf)
+enables automatic restores, saves every five minutes, and allows plugins to
+initialize within 60 seconds of tmux server startup. This is a startup cutoff,
+not a 60-second wait before every restore. It also disables Oh My Tmux's plugin
+updates on startup and configuration reload, since updates can delay loading
+tmux-continuum past its restore window.
+
+Keep the plugin declarations in your main configuration, with tmux-resurrect
+before tmux-continuum, and load the example before TPM loads the plugins:
+
+```tmux
+set -g @plugin 'tmux-plugins/tmux-resurrect'
+set -g @plugin 'tmux-plugins/tmux-continuum'
+source-file /absolute/path/to/tmux-agent-status/examples/tmux-auto-restore.conf
+```
+
+With Oh My Tmux, put these lines in `~/.tmux.conf.local` and use its existing
+plugin loader. Update plugins manually with its `prefix + u` binding. The
+`tmux_conf_update_plugins_on_*` settings apply only to Oh My Tmux.
+
+After reboot, start tmux manually; the example does not enable OS-level tmux
+startup. Changing these settings in an already-running server does not itself
+restore a snapshot. Use `prefix + Ctrl-r` for a manual restore. If auto-saving
+has already made a new session the latest snapshot, select the desired older
+snapshot first, following the [tmux-resurrect recovery instructions](https://github.com/tmux-plugins/tmux-resurrect/blob/master/docs/restoring_previously_saved_environment.md).
+
 ### Hook-slot conflicts and manual chaining
 
 The integration owns these three tmux-resurrect option slots:
